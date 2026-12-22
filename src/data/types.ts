@@ -41,7 +41,11 @@ export type FieldKey =
   | 'origin' | 'hsCode' | 'unitPrice' | 'total' | 'currency' | 'incoterm' | 'portLoad' | 'portDischarge' | 'container' | 'material' | 'features'
 
 export interface Box { page: number; x: number; y: number; w: number; h: number }
+/** En varurad i ett dokument. Värdena är text, precis som de står i dokumentet. */
+export interface DocLine { article: string; description: string; hsCode: string; origin: string; quantity: string; unitPrice: string; netWeight: string; amount: string }
 export interface DocRecord {
+  /** Varurader, en per produkt. Saknas i dokument som bara anger sammanlagda uppgifter. */
+  lines?: DocLine[]
   id: string
   shipmentId: string
   type: DocType
@@ -57,7 +61,7 @@ export interface DocRecord {
   boxes?: Partial<Record<FieldKey, Box>>
 }
 
-export type FindingCode = 'NETTOVIKT' | 'BRUTTOVIKT' | 'KOLLIN' | 'URSPRUNG' | 'ANTAL' | 'ARTIKEL' | 'KLASSIFICERING' | 'BESKRIVNING' | 'PARTER' | 'BELOPP' | 'LEVERANSVILLKOR' | 'SAKNAT_DOKUMENT' | 'DATUM'
+export type FindingCode = 'NETTOVIKT' | 'BRUTTOVIKT' | 'KOLLIN' | 'URSPRUNG' | 'ANTAL' | 'ARTIKEL' | 'KLASSIFICERING' | 'BESKRIVNING' | 'PARTER' | 'BELOPP' | 'LEVERANSVILLKOR' | 'SAKNAT_DOKUMENT' | 'DATUM' | 'RADER'
 export interface FindingRef { docId: string; type: DocType; field: FieldKey; value: string; location: string; deviates: boolean }
 export interface Finding {
   id: string

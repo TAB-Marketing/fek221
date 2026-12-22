@@ -182,42 +182,93 @@ describe('eftervärden i granskningsresultatet', () => {
 })
 
 describe('skapa dokument ur samma uppgifter', () => {
-  it('ger dokument utan avvikelser för exempelförsändelsen', async () => {
-    const { creatable, docsFromFacts, factsFor, missingFacts, reviewDocuments, requiredDocs, weightOf, activeDocs } = await import('@/engine/documents')
-    const ship = s().shipment(DEMO_SHIPMENT)!, products = s().linesOf(ship), types = creatable(ship)
-    const facts = factsFor([], ship, products)
-    expect(missingFacts(facts, types)).toEqual([])
-    const docs = docsFromFacts(ship.id, facts, types, [], '2026-12-22T10:00:00', 'Test')
-    for (const k of ['description', 'grossWeight', 'packages'] as const) expect(new Set(docs.filter((d) => k in d.fields).map((d) => d.fields[k])).size).toBe(1)
-    const res = reviewDocuments({ docs: activeDocs(docs), products, required: requiredDocs(ship).filter((t) => t !== 'spec'), expectedNet: weightOf(ship, products) })
-    expect(res.findings).toEqual([])
+  const eng = () => import('@/engine/documents')
+  const run = async (id: string) => {
+    const e = await eng(), ship = s().shipment(id)!, products = s().linesOf(ship), types = e.creatable(ship)
+    const facts = e.factsFor([], ship, products), problems = e.factProblems(facts, types)
+    const docs = e.docsFromFacts(ship.id, facts, types, [], '2026-12-22T10:00:00', 'Test')
+    const expected = ship.lines.map((l, i) => ({ sku: products[i].sku, qty: l.qty }))
+    const res = e.reviewDocuments({ docs: e.activeDocs(docs), products, required: types, expectedNet: e.weightOf(ship, products), expected })
+    return { e, ship, products, types, facts, problems, docs, expected, res }
+  }
+  it('ger exempelförsändelsen dokument utan avvikelser', async () => {
+    const r = await run(DEMO_SHIPMENT)
+    expect(r.problems).toEqual([])
+    expect(r.res.findings).toEqual([])
+  })
+  it('ger varje produkt en egen rad med eget antal i varje försändelse', async () => {
+    const e = await eng()
+    let multi = 0, blocked = 0, exports = 0, made = 0
+    const kinds = new Set<string>()
+    for (const ship of s().shipments) {
+      const r = await run(ship.id)
+      if (r.problems.length) { blocked++; expect(r.products.some((p) => !p.code || !p.origin)).toBe(true); continue }
+      made++; if (ship.direction === 'Export') exports++
+      if (ship.lines.length > 1) multi++
+      r.types.forEach((t) => kinds.add(t))
+      for (const d of r.docs.filter((x) => e.LINE_FIELDS[x.type])) {
+        expect(d.lines!.map((l) => [l.article, Number(l.quantity.replace(/\D/g, ''))]), `${ship.id} ${d.type}`).toEqual(r.expected.map((x) => [x.sku, x.qty]))
+        expect(d.fields.quantity).toBe(e.totalsOf(d.lines!).quantity)
+      }
+      const inv = r.docs.find((d) => d.type === 'invoice')!
+      expect(inv.fields.total).toBe(e.totalsOf(inv.lines!, inv.fields.currency).total)
+      expect(r.res.findings.map((f) => `${ship.id} ${f.code}: ${f.what}`)).toEqual([])
+    }
+    expect(multi).toBeGreaterThan(20); expect(exports).toBeGreaterThan(5); expect(made).toBeGreaterThan(100)
+    expect([...kinds].sort()).toEqual(['bl', 'cmr', 'coo', 'invoice', 'packing'])
+    expect(blocked).toBeGreaterThanOrEqual(0)
+  }, 60000)
+  it('stoppar skapandet när en uppgift saknas eller är orimlig', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e, f = r.facts
+    const bad = (patch: Partial<typeof f.lines[0]>, fields = {}) => e.factProblems({ fields: { ...f.fields, ...fields }, lines: [{ ...f.lines[0], ...patch }] }, r.types).map((x) => x.field)
+    expect(bad({ quantity: '' })).toContain('quantity')
+    expect(bad({ quantity: '12,5' })).toContain('quantity')
+    expect(bad({ quantity: '-3' })).toContain('quantity')
+    expect(bad({ origin: '' })).toContain('origin')
+    expect(bad({ hsCode: '94' })).toContain('hsCode')
+    expect(bad({ article: 'KS-4120, HL-1' })).toContain('article')
+    expect(bad({}, { grossWeight: '10 kg' })).toContain('grossWeight')
+    expect(bad({}, { packages: '2,5' })).toContain('packages')
+    expect(bad({}, { seller: ' ' })).toContain('seller')
+    expect(e.factProblems({ ...f, lines: [f.lines[0], f.lines[0]] }, r.types).map((x) => x.field)).toContain('article')
+    expect(e.factProblems({ ...f, lines: [] }, r.types).map((x) => x.field)).toContain('lines')
+  })
+  it('granskningen underkänner sammanslagna rader och fel antal per produkt', async () => {
+    const e = await eng(), ship = s().shipments.find((x) => x.lines.length === 2 && x.status !== 'Utkast')!
+    const r = await run(ship.id), pack = r.docs.find((d) => d.type === 'packing')!
+    const review = (docs: typeof r.docs) => e.reviewDocuments({ docs, products: r.products, required: [], expectedNet: e.weightOf(ship, r.products), expected: r.expected }).findings
+    // Det fel som hittades: två produkter på en rad med det sammanlagda antalet
+    const merged = { ...pack, lines: [{ ...pack.lines![0], article: pack.fields.article!, description: pack.fields.description!, quantity: pack.fields.quantity!, netWeight: pack.fields.netWeight! }] }
+    const a = review(r.docs.map((d) => (d === pack ? merged : d)))
+    expect(a.map((f) => f.code)).toEqual(['RADER']); expect(a[0].severity).toBe('Kritiskt fel'); expect(a[0].what).toContain('flera artikelnummer')
+    // Utan rader alls
+    expect(review(r.docs.map((d) => (d === pack ? { ...pack, lines: undefined } : d)))[0].what).toContain('redovisar inte varorna per produkt')
+    // Fel antal på en rad, med rättad totalsumma så att huvudet ser rätt ut
+    const swapped = { ...pack, lines: [{ ...pack.lines![0], quantity: `${r.expected[0].qty + 10} pcs` }, { ...pack.lines![1], quantity: `${r.expected[1].qty - 10} pcs` }] }
+    const b = review(r.docs.map((d) => (d === pack ? swapped : d)))
+    expect(b[0].code).toBe('RADER'); expect(b[0].what).toContain(r.expected[0].sku)
+    // Rad som inte hör till försändelsen
+    expect(review(r.docs.map((d) => (d === pack ? { ...pack, lines: [...pack.lines!, { ...pack.lines![0], article: 'XX-1' }] } : d)))[0].what).toContain('XX-1')
   })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
-    const { docsFromFacts, factsFor, activeDocs, docTitle } = await import('@/engine/documents')
-    const ship = s().shipment(DEMO_SHIPMENT)!, products = s().linesOf(ship)
-    const v1 = docsFromFacts(ship.id, factsFor([], ship, products), ['invoice', 'packing', 'bl'], [], '2026-12-22T10:00:00', 'Test')
-    const facts = { ...factsFor(v1, ship, products), grossWeight: '7 350 kg' }
-    const all = [...v1, ...docsFromFacts(ship.id, facts, ['invoice', 'packing', 'bl'], v1, '2026-12-22T11:00:00', 'Test')]
-    const act = activeDocs(all)
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    const facts = e.factsFor(r.docs, r.ship, r.products)
+    expect(facts.lines).toEqual(r.facts.lines)
+    const next = { fields: { ...facts.fields, grossWeight: '7350' }, lines: [{ ...facts.lines[0], quantity: '480' }] }
+    const act = e.activeDocs([...r.docs, ...e.docsFromFacts(r.ship.id, next, r.types, r.docs, '2026-12-22T11:00:00', 'Test')])
     expect(act.map((d) => d.version)).toEqual([2, 2, 2])
-    expect(act.every((d) => d.fields.grossWeight === '7 350 kg')).toBe(true)
-    expect(docTitle(act.find((d) => d.type === 'bl')!).en).toContain('DRAFT')
-    expect(docTitle(act.find((d) => d.type === 'invoice')!).en).toBe('COMMERCIAL INVOICE')
+    expect(act.every((d) => parseFloat(d.fields.grossWeight!.replace(/\s/g, '')) === 7350)).toBe(true)
+    expect(act.filter((d) => d.fields.quantity).every((d) => d.fields.quantity === act[0].fields.quantity)).toBe(true)
+    expect(e.docTitle(act.find((d) => d.type === 'bl')!).en).toContain('DRAFT')
+    expect(e.docTitle(act.find((d) => d.type === 'invoice')!).en).toBe('COMMERCIAL INVOICE')
   })
-})
-
-describe('skapade dokument hålls ihop', () => {
-  it('förifyller med den senast skapade versionens värde', async () => {
-    const { docsFromFacts, factsFor } = await import('@/engine/documents')
-    const v1 = docsFromFacts('X', { description: 'A' }, ['invoice', 'packing', 'bl'], [], '2026-12-22T10:00:00', 'Test')
-    const v2 = docsFromFacts('X', { description: 'B' }, ['invoice'], v1, '2026-12-22T11:00:00', 'Test')
-    expect(factsFor([...v1, ...v2]).description).toBe('B')
-  })
-  it('uppdaterar alla redan skapade dokument även när färre väljs', async () => {
-    const { activeDocs } = await import('@/engine/documents')
-    await s().createDocs('EGEN', { description: 'A' }, ['invoice', 'packing', 'bl'])
-    await s().createDocs('EGEN', { description: 'B' }, ['invoice'])
-    const act = activeDocs(s().docsOf('EGEN'))
-    expect(act.map((d) => [d.type, d.version, d.fields.description])).toEqual([['invoice', 2, 'B'], ['packing', 2, 'B'], ['bl', 2, 'B']])
+  it('skapade dokument uppdateras alltid tillsammans', async () => {
+    const e = await eng(), line = { article: 'A-1', description: 'Steel bracket, painted', hsCode: '7326 90', origin: 'China', quantity: '10', unitPrice: '2', netWeight: '5' }
+    const fields = { seller: 'S', buyer: 'B', incoterm: 'FOB', currency: 'USD', packages: '1', grossWeight: '6', portLoad: 'X', portDischarge: 'Y', container: 'C' }
+    await s().createDocs('EGEN', { fields, lines: [line] }, ['invoice', 'packing', 'bl'])
+    await s().createDocs('EGEN', { fields, lines: [{ ...line, description: 'Steel bracket, galvanised' }] }, ['invoice'])
+    const act = e.activeDocs(s().docsOf('EGEN'))
+    expect(act.map((d) => [d.type, d.version, d.fields.description])).toEqual([['invoice', 2, 'Steel bracket, galvanised'], ['packing', 2, 'Steel bracket, galvanised'], ['bl', 2, 'Steel bracket, galvanised']])
+    expect(e.factsFor(s().docsOf('EGEN')).lines[0].description).toBe('Steel bracket, galvanised')
   }, 20000)
 })

@@ -63,6 +63,10 @@ Under Dokumentgranskning finns knappen Skapa dokumenten här. Uppgifterna anges 
 och produktregistret, och varje dokument byggs ur samma källa. Samma uppgift kan därför inte skilja sig mellan dokumenten.
 En ändring ger en ny version av alla valda dokument. Äldre versioner ligger kvar.
 
+Varje produkt står på en egen rad med eget antal, pris, vikt, varukod och ursprung. Summorna räknas ut ur raderna.
+Formuläret stoppar sammanslagna rader, dubbletter, saknade uppgifter och orimliga tal. Granskningen kontrollerar sedan
+rad för rad mot försändelsen och produktregistret (`RADER` i `reviewDocuments`), även för dokument som kommer utifrån.
+
 Handelsfaktura och packlista skapas som dokument. Konossement, CMR-fraktsedel och ursprungsintyg utfärdas av andra,
 så för dem skapas bara ett underlag som är märkt DRAFT. Granskningen finns kvar för dokument som kommer utifrån.
 Logiken ligger i `docsFromFacts` och `factsFor` i `src/engine/documents.ts`.

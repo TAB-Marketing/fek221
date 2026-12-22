@@ -9,7 +9,7 @@ import { type Integration, seedAudit, seedComments, seedIntegrations, seedNotifi
 import type { AuditEntry, Baseline, Check, Comment, DocRecord, DocType, FieldKey, Finding, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
 import { type Answers, type Classification, detectAnswers, type Profile } from '@/engine/classify'
 import { profileFor } from '@/engine/profiles'
-import { activeDocs, buildDocs, correctedVersion, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, requiredDocs, weightOf } from '@/engine/documents'
+import { activeDocs, buildDocs, correctedVersion, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
 import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { DEMO_TODAY, nowIso } from '@/lib/date'
@@ -378,11 +378,11 @@ export const useStore = create<State>()((set, get) => {
       set({ review: { ...newReview(id), phase: s?.reviewed ? 'done' : 'idle' } })
       if (s?.reviewed) {
         const ps = get().linesOf(s)
-        void reviewer.review({ docs: activeDocs(get().docsOf(id)), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps) }).then((r) => { if (get().review.shipmentId === id) get().setReview({ checks: r.checks }) })
+        void reviewer.review({ docs: activeDocs(get().docsOf(id)), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps), expected: s.lines.map((l, i) => ({ sku: ps[i]?.sku ?? '', qty: l.qty })).filter((x) => x.sku) }).then((r) => { if (get().review.shipmentId === id) get().setReview({ checks: r.checks }) })
       }
     },
     addDocs: (id, docs) => { set({ docs: { ...get().docs, [id]: [...get().docsOf(id), ...docs] } }); get().setReview({ phase: 'idle', selected: null }) },
-    updateDocFields: (sid, docId, fields, type) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...d, fields, type: type ?? d.type } : d)) } }),
+    updateDocFields: (sid, docId, fields, type) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type } : d)) } }),
     removeDoc: (sid, docId) => { set({ docs: { ...get().docs, [sid]: get().docsOf(sid).filter((d) => d.id !== docId) }, baselines: without(get().baselines, sid) }); get().setReview({ phase: 'idle', selected: null, checks: [] }) },
     loadDemoDocs: () => {
       lock.review++
@@ -418,7 +418,7 @@ export const useStore = create<State>()((set, get) => {
         products = skus.size ? st.products.filter((p) => skus.has(p.sku.toUpperCase())) : []
       }
       const q = products.length === 1 ? Number((docs.find((d) => d.fields.quantity)?.fields.quantity ?? '').replace(/[^\d]/g, '')) : 0
-      const res = await reviewer.review({ docs, products, required: s ? requiredDocs(s) : [], expectedNet: s ? weightOf(s, products) : q ? q * products[0].weight : undefined })
+      const res = await reviewer.review({ docs, products, required: s ? requiredDocs(s) : [], expectedNet: s ? weightOf(s, products) : q ? q * products[0].weight : undefined, expected: s ? s.lines.map((l, i) => ({ sku: products[i]?.sku ?? '', qty: l.qty })).filter((x) => x.sku) : undefined })
       if (run !== lock.review) return
       const passed = res.checks.filter((c) => c.status === 'Godkänd').length
       const crit = res.findings.filter((f) => f.severity === 'Kritiskt fel').length
@@ -452,7 +452,7 @@ export const useStore = create<State>()((set, get) => {
         const base = docs.filter((d) => d.type === type && d.state === 'Utkast').at(-1) ?? act.find((d) => d.type === type)
         if (!base) continue
         const version = Math.max(...docs.filter((d) => d.type === type).map((d) => d.version)) + 1
-        drafts.push({ ...base, id: `${sid}-${type}-v${version}`, version, state: 'Utkast', createdAt: nowIso(), createdBy: get().userName(), note: `Rättning: ${finding.title}`, fileKey: undefined, boxes: undefined, fields: { ...base.fields, ...Object.fromEntries(values.filter((v) => v.type === type).map((v) => [v.field, v.value])) } })
+        drafts.push({ ...patchDoc(base, Object.fromEntries(values.filter((v) => v.type === type).map((v) => [v.field, v.value]))), id: `${sid}-${type}-v${version}`, version, state: 'Utkast', createdAt: nowIso(), createdBy: get().userName(), note: `Rättning: ${finding.title}`, fileKey: undefined, boxes: undefined })
       }
       set({ docs: { ...get().docs, [sid]: [...docs, ...drafts] } })
       get().setFinding(sid, finding.id, { state: 'Utkast skapat' })
@@ -476,7 +476,7 @@ export const useStore = create<State>()((set, get) => {
         const base = act.find((d) => d.type === type)
         if (!base) continue
         const version = Math.max(...docs.filter((d) => d.type === type).map((d) => d.version)) + 1
-        next.push({ ...base, id: `${sid}-${type}-v${version}`, version, state: 'Godkänt utkast', createdAt: nowIso(), createdBy: get().userName(), note: `Genomgående rättning: ${finding.title}`, fileKey: undefined, boxes: undefined, fields: { ...base.fields, ...Object.fromEntries(values.filter((v) => v.type === type).map((v) => [v.field, v.value])) } })
+        next.push({ ...patchDoc(base, Object.fromEntries(values.filter((v) => v.type === type).map((v) => [v.field, v.value]))), id: `${sid}-${type}-v${version}`, version, state: 'Godkänt utkast', createdAt: nowIso(), createdBy: get().userName(), note: `Genomgående rättning: ${finding.title}`, fileKey: undefined, boxes: undefined })
       }
       if (!next.length) return
       set({ docs: { ...get().docs, [sid]: [...docs, ...next] } })

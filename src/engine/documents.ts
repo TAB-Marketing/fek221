@@ -3,7 +3,7 @@ import { code as fmtCode, num, parseNumber } from '@/lib/format'
 import { COUNTRIES, country, countryFromText, isEu, kn8, tariff } from '@/data/nomenclature'
 import { party } from '@/data/parties'
 import { FAMILY } from '@/data/products'
-import type { Check, DocRecord, DocType, FieldKey, Finding, FindingCode, FindingRef, Product, Shipment } from '@/data/types'
+import type { Check, DocLine, DocRecord, DocType, FieldKey, Finding, FindingCode, FindingRef, Product, Shipment } from '@/data/types'
 
 export const DOC: Record<DocType, { sv: string; def: string; en: string; short: string }> = {
   invoice: { sv: 'Handelsfaktura', def: 'fakturan', en: 'COMMERCIAL INVOICE', short: 'Faktura' },
@@ -70,6 +70,39 @@ export const DEMO_SHIPMENT = 'CP-2026-0847'
 export const weightOf = (s: Shipment, products: Product[]) => s.lines.reduce((sum, l, i) => sum + l.qty * (products[i]?.weight ?? 1), 0)
 const kg = (n: number) => `${num(n)} kg`
 
+/** Vilka uppgifter varje dokumenttyp redovisar per varurad. Transportdokument anger bara sammanlagda uppgifter. */
+export const LINE_FIELDS: Partial<Record<DocType, (keyof DocLine)[]>> = {
+  invoice: ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'amount'],
+  packing: ['article', 'description', 'origin', 'quantity', 'netWeight'],
+  coo: ['article', 'description', 'hsCode', 'origin', 'quantity'],
+  import: ['article', 'hsCode', 'origin', 'quantity', 'netWeight'],
+  export: ['article', 'hsCode', 'origin', 'quantity', 'netWeight'],
+}
+export const LINE_LABEL: Record<keyof DocLine, string> = { article: 'Article No', description: 'Description of goods', hsCode: 'HS code', origin: 'Country of origin', quantity: 'Quantity', unitPrice: 'Unit price', netWeight: 'Net weight', amount: 'Amount' }
+const money = (n: number) => { const [i, d] = n.toFixed(2).split('.'); return `${num(Number(i))}.${d}` }
+/** Vikt som den skrivs i ett engelskt dokument: en decimal med punkt när det behövs. */
+const weight = (n: number) => { const r = Math.round(n * 10) / 10; return `${Number.isInteger(r) ? num(r) : `${num(Math.floor(r))}.${Math.round((r - Math.floor(r)) * 10)}`} kg` }
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))]
+/** Kollin anges som pallar när godset är tungt nog för det, annars som kartonger. */
+const packUnit = (net: number, packages: number) => (packages > 0 && net / packages < 60 ? 'cartons' : 'pallets')
+/** Sammanlagda uppgifter räknade ur raderna. Ett dokuments huvud ska alltid gå att härleda så här. */
+export function totalsOf(lines: DocLine[], currency = '') {
+  const sum = (k: keyof DocLine) => lines.reduce((a, l) => a + (parseNumber(l[k]) ?? 0), 0)
+  return {
+    article: uniq(lines.map((l) => l.article)).join(', '), description: uniq(lines.map((l) => l.description)).join('; '), hsCode: uniq(lines.map((l) => l.hsCode)).join(', '), origin: uniq(lines.map((l) => l.origin)).join(', '),
+    quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount'))} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
+  }
+}
+/** Ändrar fält i ett dokument. Har dokumentet en enda varurad följer raden med, så att rad och huvud inte kan skilja sig. */
+export function patchDoc(d: DocRecord, patch: Partial<Record<FieldKey, string>>): DocRecord {
+  const fields = { ...d.fields, ...patch }
+  if (d.lines?.length !== 1) return { ...d, fields }
+  const line = { ...d.lines[0] }
+  for (const k of ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight'] as const) if (patch[k] !== undefined) line[k] = patch[k]!
+  if (patch.total !== undefined) line.amount = patch.total.replace(/\s*[A-Z]{3}$/, '')
+  return { ...d, fields, lines: [line] }
+}
+
 /** Bygger försändelsens originaldokument ur försändelsedata. Avvikelser i `inject` läggs in i rätt dokument. */
 export function buildDocs(s: Shipment, products: Product[], clean = false): DocRecord[] {
   const has = (c: FindingCode) => !clean && s.inject.includes(c)
@@ -99,12 +132,26 @@ export function buildDocs(s: Shipment, products: Product[], clean = false): DocR
     portLoad: s.fromPlace, portDischarge: s.toPlace, container: `CPDU ${String(400000 + Number(n) * 37).slice(0, 6)}-${Number(n) % 10} (fictitious)`,
     material: p0?.material ?? '', features: demo ? 'Swivel 360°, seat height adjustable 42–54 cm (gas lift), upholstered seat and back, office use' : fam?.usage ?? '',
   }
-  const make = (type: DocType, no: string, dt: string, patch: Partial<Record<FieldKey, string>> = {}): DocRecord => {
-    const all: Partial<Record<FieldKey, string>> = { ...common, docNo: no, date: dt, ...patch }
+  // En rad per produkt. Beloppet fördelas efter antal och pris, och radernas summa är fakturans totalbelopp.
+  const share = s.lines.map((l, i) => l.qty * (products[i]?.price ?? 1)), shareSum = share.reduce((a, b) => a + b, 0) || 1
+  const lines: DocLine[] = products.map((p, i) => {
+    const q = s.lines[i].qty, unit = products.length === 1 ? totalUsd / q : Math.max(0.01, Math.round(((totalUsd * share[i]) / shareSum / q) * 100) / 100)
     return {
+      article: p.sku, description: products.length === 1 ? desc : EN[p.family] ?? p.name, hsCode: fmtCode(kn8(p.code ?? FAMILY.get(p.family)?.code)), origin: COUNTRIES[p.origin ?? s.from]?.en ?? 'China',
+      quantity: `${num(q)} pcs`, unitPrice: products.length === 1 ? common.unitPrice : `${unit.toFixed(2)} ${cur}`, netWeight: products.length === 1 ? kg(net) : weight(q * p.weight), amount: products.length === 1 ? `${num(totalUsd)}.00` : money(q * unit),
+    }
+  })
+  if (lines.length > 1) Object.assign(common, { total: totalsOf(lines, cur).total, packages: `${s.packages} ${packUnit(net, s.packages)}` })
+  const make = (type: DocType, no: string, dt: string, patch: Partial<Record<FieldKey, string>> = {}): DocRecord => {
+    const all: Partial<Record<FieldKey, string>> = { ...common, docNo: no, date: dt }
+    const cols = LINE_FIELDS[type]
+    const base: DocRecord = {
       id: `${s.id}-${type}-v1`, shipmentId: s.id, type, version: 1, state: 'Original', source: 'Demo', createdAt: `${dt}T09:00:00`, createdBy: seller.name,
       fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])),
+      ...(cols && lines.length ? { lines: lines.map((l) => ({ ...l })) } : {}),
     }
+    const own = Object.fromEntries(Object.entries(patch).filter(([k]) => DOC_FIELDS[type].includes(k as FieldKey)))
+    return patchDoc(base, own)
   }
   const otherOrigin = common.origin.startsWith('Vietnam') ? 'China' : 'Vietnam'
   const alt = fam?.alt[0] && fam.alt[0] !== fam.code ? fam.alt[0] : null
@@ -146,13 +193,13 @@ const CRITICAL_TERMS: Record<string, { label: string; re: RegExp }[]> = {
 }
 const lower = (s: string) => s.toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim()
 
-export interface ReviewInput { docs: DocRecord[]; products: Product[]; required: DocType[]; expectedNet?: number }
+export interface ReviewInput { docs: DocRecord[]; products: Product[]; required: DocType[]; expectedNet?: number; /** Försändelsens rader. Med dem kontrolleras varje produkt för sig. */ expected?: { sku: string; qty: number }[] }
 
 /**
  * Jämförelsemotorn. Läser bara fältvärdena i dokumenten och registret, aldrig några förbestämda fel.
  * Samma motor används för demoscenariot, övriga försändelser och egna uppladdade filer.
  */
-export function reviewDocuments({ docs, products, required, expectedNet }: ReviewInput): { checks: Check[]; findings: Finding[] } {
+export function reviewDocuments({ docs, products, required, expectedNet, expected }: ReviewInput): { checks: Check[]; findings: Finding[] } {
   const checks: Check[] = []
   const findings: Finding[] = []
   const by = (t: DocType) => docs.find((d) => d.type === t)
@@ -314,6 +361,74 @@ export function reviewDocuments({ docs, products, required, expectedNet }: Revie
     checks.push({ key: `req-${t}`, label: `${DOC[t].sv} finns`, group: 'Mot regler', values: ok ? { [t]: 'Finns' } : {}, status: ok ? 'Godkänd' : 'Varning', finding: ok ? undefined : 'SAKNAT_DOKUMENT' })
     if (!ok) findings.push({ id: `SAKNAT_DOKUMENT-${t}`, code: 'SAKNAT_DOKUMENT', severity: 'Varning', title: `${DOC[t].sv} saknas`, what: `Försändelsens dokumentlista kräver ${DOC[t].sv.toLowerCase()}, men inget sådant dokument finns uppladdat.`, refs: [], missing: t, consequence: 'Försändelsen kan bli stående tills dokumentet finns.', recommendation: `Begär ${DOC[t].sv.toLowerCase()} från leverantören.`, fix: [], state: 'Öppen' })
   }
+  // --- Rad för rad ---
+  // Huvudets summor räcker inte: två produkter kan slås ihop till en rad utan att någon summa ändras.
+  {
+    const flagged = (d: DocRecord, f: FieldKey) => findings.some((x) => x.refs.some((r) => r.docId === d.id && r.field === f && r.deviates))
+    const problems: { d: DocRecord; field: FieldKey; text: string; hard: boolean }[] = []
+    const add = (d: DocRecord, field: FieldKey, text: string, hard = true) => { if (!flagged(d, field)) problems.push({ d, field, text, hard }) }
+    const skuOf = (v: string) => v.trim().toUpperCase()
+    const want = expected ?? [], multi = want.length > 1 || products.length > 1
+    const checked = docs.filter((d) => LINE_FIELDS[d.type])
+    for (const d of checked) {
+      const cols = LINE_FIELDS[d.type]!, name = DOC[d.type].sv
+      if (!d.lines?.length) {
+        if (multi) add(d, 'article', `${name} redovisar inte varorna per produkt. Antal och vikt per artikel kan inte kontrolleras.`, d.source !== 'Uppladdad')
+        else if (want.length === 1) {
+          const q = parseNumber(d.fields.quantity)
+          if (q !== null && q !== want[0].qty) add(d, 'quantity', `${name} anger ${num(q)} st av ${want[0].sku}. Försändelsen har ${num(want[0].qty)} st.`)
+        }
+        continue
+      }
+      const rows = d.lines
+      rows.forEach((l, i) => {
+        const hits = products.filter((p) => l.article.toUpperCase().includes(p.sku.toUpperCase()))
+        if (/[,;]/.test(l.article) || hits.length > 1) add(d, 'article', `${name}, rad ${i + 1}: flera artikelnummer på samma rad (${l.article}). Varje produkt ska ha en egen rad.`)
+        if (rows.findIndex((x) => skuOf(x.article) === skuOf(l.article)) !== i) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} står på mer än en rad.`)
+        const p = products.find((x) => skuOf(x.sku) === skuOf(l.article)), q = parseNumber(l.quantity)
+        if (p) {
+          if (cols.includes('hsCode') && l.hsCode && p.code && !kn8(p.code).startsWith(kn8(l.hsCode))) add(d, 'hsCode', `${name}, rad ${i + 1}: ${l.article} har varukod ${l.hsCode}. Registret har ${fmtCode(kn8(p.code))}.`, false)
+          if (cols.includes('origin') && l.origin && p.origin && (countryFromText(l.origin) ?? lower(l.origin)) !== p.origin) add(d, 'origin', `${name}, rad ${i + 1}: ${l.article} har ursprung ${l.origin}. Registret har ${country(p.origin)}.`)
+          const n = parseNumber(l.netWeight)
+          if (rows.length > 1 && cols.includes('netWeight') && n !== null && q !== null && Math.abs(n - q * p.weight) > Math.max(0.5, q * p.weight * 0.02)) add(d, 'netWeight', `${name}, rad ${i + 1}: ${l.article} väger ${l.netWeight}. Antal gånger registrets styckvikt ger ${weight(q * p.weight)}.`)
+        }
+        if (cols.includes('amount')) {
+          const u = parseNumber(l.unitPrice), a = parseNumber(l.amount)
+          if (q !== null && u !== null && a !== null && Math.abs(q * u - a) > Math.max(1, a * 0.005)) add(d, 'total', `${name}, rad ${i + 1}: ${num(q)} × ${u} ger ${money(q * u)}, men raden anger ${l.amount}.`, false)
+        }
+      })
+      for (const w of want) {
+        const row = rows.find((l) => skuOf(l.article) === skuOf(w.sku))
+        if (!row) { if (!rows.some((l) => l.article.toUpperCase().includes(w.sku.toUpperCase()))) add(d, 'article', `${name} saknar rad för ${w.sku}, ${num(w.qty)} st enligt försändelsen.`); continue }
+        const q = parseNumber(row.quantity)
+        if (q !== null && q !== w.qty) add(d, 'quantity', `${name} anger ${num(q)} st av ${w.sku}. Försändelsen har ${num(w.qty)} st.`)
+      }
+      if (want.length) for (const l of rows) if (!/[,;]/.test(l.article) && !want.some((w) => skuOf(w.sku) === skuOf(l.article))) add(d, 'article', `${name} har en rad för ${l.article}, som inte finns i försändelsen.`)
+      // Radernas summor ska ge dokumentets huvuduppgifter
+      const sums = totalsOf(rows), eq = (a: number | null, b: number | null, tol: number) => a === null || b === null || Math.abs(a - b) <= tol
+      if (!eq(parseNumber(d.fields.quantity), parseNumber(sums.quantity), 0)) add(d, 'quantity', `${name}: raderna summerar till ${sums.quantity.replace(' pcs', ' st')}, men dokumentet anger ${d.fields.quantity}.`)
+      if (cols.includes('netWeight') && !eq(parseNumber(d.fields.netWeight), parseNumber(sums.netWeight), Math.max(0.5, (parseNumber(sums.netWeight) ?? 0) * 0.005))) add(d, 'netWeight', `${name}: radernas nettovikt är ${sums.netWeight}, men dokumentet anger ${d.fields.netWeight}.`)
+      if (cols.includes('amount') && !eq(parseNumber(d.fields.total), parseNumber(sums.total), Math.max(1, (parseNumber(sums.total) ?? 0) * 0.005))) add(d, 'total', `${name}: radbeloppen summerar till ${sums.total}, men dokumentet anger ${d.fields.total}.`, false)
+    }
+    // Samma artikel ska ha samma antal i alla dokument som redovisar rader
+    const withRows = checked.filter((d) => d.lines?.length)
+    for (const sku of uniq(withRows.flatMap((d) => d.lines!.map((l) => skuOf(l.article))))) {
+      const seen = withRows.flatMap((d) => { const l = d.lines!.find((x) => skuOf(x.article) === sku); return l ? [{ d, q: parseNumber(l.quantity) }] : [] })
+      if (seen.length > 1 && seen.some((x) => x.q !== seen[0].q)) { const odd = seen.find((x) => x.q !== seen[0].q)!; add(odd.d, 'quantity', `${sku}: ${seen.map((x) => `${DOC[x.d.type].sv.toLowerCase()} ${x.q === null ? 'utan antal' : `${num(x.q)} st`}`).join(', ')}.`) }
+    }
+    const texts = uniq(problems.map((x) => x.text)), hard = problems.some((x) => x.hard)
+    if (checked.length) checks.push({ key: 'lines', label: 'Varurader, en per produkt', group: known || want.length ? 'Mot produktregistret' : 'Mellan dokument', values: Object.fromEntries(checked.map((d) => [d.type, d.lines?.length ? `${d.lines.length} ${d.lines.length === 1 ? 'rad' : 'rader'}` : 'Inga rader'])), registry: want.length ? want.map((w) => `${w.sku}: ${num(w.qty)} st`).join(', ') : undefined, status: !texts.length ? (checked.some((d) => d.lines?.length) || want.length ? 'Godkänd' : 'Ej kontrollerbar') : hard ? 'Fel' : 'Varning', finding: texts.length ? 'RADER' : undefined })
+    if (texts.length) {
+      const seenRef = new Set<string>()
+      findings.push({
+        id: 'RADER', code: 'RADER', severity: hard ? 'Kritiskt fel' : 'Varning', title: texts.length === 1 ? 'En varurad stämmer inte' : `${texts.length} fel i varuraderna`, what: texts.join(' '),
+        refs: problems.filter((x) => { const k = `${x.d.id}:${x.field}`; if (seenRef.has(k)) return false; seenRef.add(k); return true }).map((x) => ref(x.d, x.field, true)),
+        registry: want.length ? want.map((w) => `${w.sku}: ${num(w.qty)} st`).join(', ') : undefined,
+        consequence: 'Tulldeklarationen görs per varupost. Sammanslagna eller felaktiga rader ger fel antal, vikt och värde per vara, även när summorna ser rätt ut.',
+        recommendation: 'Rätta raderna så att varje produkt står på en egen rad med sitt eget antal, sin vikt och sin varukod. Skapa sedan en ny version.', fix: [], state: 'Öppen',
+      })
+    }
+  }
   const order: FindingCode[] = ['NETTOVIKT', 'KOLLIN', 'URSPRUNG', 'KLASSIFICERING', 'BESKRIVNING']
   const rank = (f: Finding) => { const i = order.indexOf(f.code); return i < 0 ? 9 : i }
   findings.sort((a, b) => (a.severity === b.severity ? rank(a) - rank(b) : a.severity === 'Kritiskt fel' ? -1 : 1))
@@ -326,7 +441,7 @@ export function correctedVersion(docs: DocRecord[], findings: Finding[], at: str
   for (const f of findings) for (const x of f.fix) touched.set(x.type, { ...touched.get(x.type), [x.field]: x.value })
   return activeDocs(docs).filter((d) => touched.has(d.type)).map((d) => {
     const version = Math.max(...docs.filter((x) => x.type === d.type).map((x) => x.version)) + 1
-    return { ...d, id: `${d.shipmentId}-${d.type}-v${version}`, version, state: 'Korrigerad version' as const, fields: { ...d.fields, ...touched.get(d.type) }, createdAt: at, createdBy: by, note: 'Korrigerad version mottagen från leverantören (demo)', boxes: undefined, fileKey: undefined }
+    return { ...patchDoc(d, touched.get(d.type)!), id: `${d.shipmentId}-${d.type}-v${version}`, version, state: 'Korrigerad version' as const, createdAt: at, createdBy: by, note: 'Korrigerad version mottagen från leverantören (demo)', boxes: undefined, fileKey: undefined }
   })
 }
 export const openFindings = (s: Shipment) => s.findings.filter((f) => f.state !== 'Åtgärdad')
@@ -354,44 +469,109 @@ export function unifyPlan(f: Finding): UnifyPlan | null {
 export const unifyValues = (plan: UnifyPlan, value: string) => plan.refs.filter((r) => r.value !== value.trim()).map((r) => ({ type: r.type, field: plan.field, value: value.trim() }))
 
 /* Skapa dokument: försändelsens uppgifter anges en gång och alla dokument byggs ur samma källa. */
-export type Facts = Partial<Record<FieldKey, string>>
-/** Uppgifterna i den ordning de fylls i. Dokumentnummer och datum sätts av ClearPort. */
+/** En varurad som den fylls i. Antal, pris och vikt är tal som text, utan enhet. */
+export interface FactLine { article: string; description: string; hsCode: string; origin: string; quantity: string; unitPrice: string; netWeight: string }
+export interface Facts { fields: Partial<Record<FieldKey, string>>; lines: FactLine[] }
+export const emptyLine = (): FactLine => ({ article: '', description: '', hsCode: '', origin: '', quantity: '', unitPrice: '', netWeight: '' })
+/** Uppgifter som gäller hela försändelsen. Övriga uppgifter står per varurad och summeras av ClearPort. */
 export const FACT_GROUPS: { title: string; fields: FieldKey[] }[] = [
-  { title: 'Parter och villkor', fields: ['seller', 'buyer', 'incoterm'] },
-  { title: 'Varan', fields: ['article', 'description', 'hsCode', 'origin', 'material', 'features'] },
-  { title: 'Mängd och vikt', fields: ['quantity', 'packages', 'netWeight', 'grossWeight'] },
-  { title: 'Belopp', fields: ['unitPrice', 'total', 'currency'] },
+  { title: 'Parter och villkor', fields: ['seller', 'buyer', 'incoterm', 'currency'] },
+  { title: 'Kollin och bruttovikt', fields: ['packages', 'grossWeight'] },
   { title: 'Transport', fields: ['portLoad', 'portDischarge', 'container'] },
 ]
+const HEAD = FACT_GROUPS.flatMap((g) => g.fields)
 /** Dokument som utfärdas av någon annan skapas bara som underlag och får en egen rubrik. */
-export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; note: string }>> = {
-  bl: { en: 'SHIPPING INSTRUCTION (DRAFT)', sv: 'Underlag till konossement', note: 'Underlag till transportören. Konossementet utfärdas av rederiet och är inte utfärdat här.' },
-  cmr: { en: 'TRANSPORT INSTRUCTION (DRAFT)', sv: 'Underlag till CMR-fraktsedel', note: 'Underlag till transportören. Fraktsedeln utfärdas vid lastning och är inte utfärdad här.' },
-  coo: { en: 'ORIGIN DETAILS (DRAFT)', sv: 'Underlag till ursprungsintyg', note: 'Underlag för ansökan. Ursprungsintyget utfärdas av behörig instans och är inte utfärdat här.' },
+export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; def: string; note: string }>> = {
+  bl: { en: 'SHIPPING INSTRUCTION (DRAFT)', sv: 'Underlag till konossement', def: 'underlaget till konossementet', note: 'Draft instruction to the carrier. Not a bill of lading. The bill of lading is issued by the carrier.' },
+  cmr: { en: 'TRANSPORT INSTRUCTION (DRAFT)', sv: 'Underlag till CMR-fraktsedel', def: 'underlaget till fraktsedeln', note: 'Draft instruction to the carrier. Not a consignment note. The CMR note is issued at loading.' },
+  coo: { en: 'ORIGIN DETAILS (DRAFT)', sv: 'Underlag till ursprungsintyg', def: 'underlaget till ursprungsintyget', note: 'Draft details for an application. Not a certificate of origin. The certificate is issued by the competent body.' },
 }
 export const docTitle = (d: Pick<DocRecord, 'type' | 'source'>) => (d.source === 'Skapad' && DRAFT_ONLY[d.type]) || DOC[d.type]
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
 export const creatable = (s?: Shipment): DocType[] => (s ? requiredDocs(s).filter((t) => t !== 'spec') : ['invoice', 'packing', 'bl'])
 /** Gällande dokument som skapats i ClearPort. De uppdateras alltid tillsammans. */
 export const createdDocs = (docs: DocRecord[]) => activeDocs(docs).filter((d) => d.source === 'Skapad')
+const raw = (v?: string) => { const n = parseNumber(v); return n === null ? '' : String(n) }
 /** Förifyllda uppgifter: det som redan skapats i ClearPort, annars försändelsen och produktregistret. */
 export function factsFor(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
-  const out: Facts = {}
-  if (s) for (const d of buildDocs(s, products, true)) for (const [k, v] of Object.entries(d.fields)) if (v && k !== 'docNo' && k !== 'date') out[k as FieldKey] ??= v
-  // Äldst först, så att den senast skapade versionen avgör om värdena skulle skilja sig.
-  for (const d of createdDocs(docs).sort((x, y) => x.createdAt.localeCompare(y.createdAt))) for (const [k, v] of Object.entries(d.fields)) if (k !== 'docNo' && k !== 'date') out[k as FieldKey] = v
+  const out: Facts = { fields: {}, lines: [] }
+  if (s) {
+    const built = buildDocs(s, products, true)
+    for (const d of built) for (const k of HEAD) if (d.fields[k]) out.fields[k] ??= d.fields[k]
+    // Varje produkt får sin egen rad med registrets uppgifter. Saknas en uppgift i registret lämnas den tom.
+    const inv = built.find((d) => d.type === 'invoice')?.lines ?? []
+    out.lines = products.map((p, i) => ({
+      article: p.sku, description: inv[i]?.description ?? p.name, hsCode: p.code ? fmtCode(kn8(p.code)) : '', origin: p.origin ? COUNTRIES[p.origin]?.en ?? '' : '',
+      quantity: String(s.lines[i]?.qty ?? ''), unitPrice: raw(inv[i]?.unitPrice), netWeight: String(Math.round((s.lines[i]?.qty ?? 0) * p.weight * 10) / 10),
+    }))
+  }
+  // Äldst först, så att den senast skapade versionen avgör.
+  const made = createdDocs(docs).sort((x, y) => x.createdAt.localeCompare(y.createdAt))
+  for (const d of made) for (const k of HEAD) if (k in d.fields) out.fields[k] = d.fields[k]
+  const rows = made.filter((d) => d.lines?.length), full = rows.filter((d) => d.type === 'invoice').at(-1) ?? rows.at(-1)
+  if (full?.lines) {
+    const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
+    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article); return { article: l.article, description: l.description, hsCode: l.hsCode || o?.hsCode || '', origin: l.origin, quantity: raw(l.quantity), unitPrice: raw(l.unitPrice || o?.unitPrice), netWeight: raw(l.netWeight || o?.netWeight) } })
+  }
+  if (!out.lines.length) out.lines = [emptyLine()]
   return out
 }
-/** Fält som behövs för de valda dokumenten och som saknar värde. */
-export const missingFacts = (facts: Facts, types: DocType[]) => [...new Set(types.flatMap((t) => DOC_FIELDS[t]))].filter((k) => k !== 'docNo' && k !== 'date' && !(facts[k] ?? '').trim())
+export interface FactProblem { line?: number; field: string; text: string }
+const LINE_SV: Record<keyof FactLine, string> = { article: 'artikelnummer', description: 'varubeskrivning', hsCode: 'varukod', origin: 'ursprungsland', quantity: 'antal', unitPrice: 'pris per enhet', netWeight: 'nettovikt' }
+/** Allt som hindrar att dokumenten skapas. Tom lista betyder att uppgifterna räcker och hänger ihop. */
+export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
+  const out: FactProblem[] = []
+  const need = new Set(types.flatMap((t) => DOC_FIELDS[t])), cols = new Set(types.flatMap((t) => LINE_FIELDS[t] ?? []))
+  if (types.some((t) => !LINE_FIELDS[t])) for (const k of ['article', 'description', 'quantity', 'netWeight'] as const) cols.add(k)
+  for (const k of HEAD) if (need.has(k) && !(facts.fields[k] ?? '').trim()) out.push({ field: k, text: `${FIELD[k].sv} saknas.` })
+  if (!facts.lines.length) out.push({ field: 'lines', text: 'Minst en varurad behövs.' })
+  facts.lines.forEach((l, i) => {
+    for (const k of Object.keys(LINE_SV) as (keyof FactLine)[]) {
+      if (k === 'unitPrice' ? !cols.has('unitPrice') : k === 'hsCode' ? !cols.has('hsCode') : false) continue
+      const v = l[k].trim()
+      if (!v) { out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} saknas.` }); continue }
+      if (k === 'quantity' || k === 'unitPrice' || k === 'netWeight') {
+        const n = parseNumber(v)
+        if (n === null || n <= 0) out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} ska vara ett tal större än noll.` })
+        else if (k === 'quantity' && !Number.isInteger(n)) out.push({ line: i, field: k, text: `Rad ${i + 1}: antal ska vara ett heltal.` })
+      }
+      if (k === 'article' && /[,;]/.test(v)) out.push({ line: i, field: k, text: `Rad ${i + 1}: ett artikelnummer per rad. Lägg varje produkt på en egen rad.` })
+      if (k === 'hsCode' && kn8(v).length < 6) out.push({ line: i, field: k, text: `Rad ${i + 1}: varukoden ska ha minst sex siffror.` })
+    }
+    if (l.article.trim() && facts.lines.findIndex((x) => x.article.trim().toUpperCase() === l.article.trim().toUpperCase()) !== i) out.push({ line: i, field: 'article', text: `Rad ${i + 1}: artikelnumret finns redan på en annan rad.` })
+  })
+  const net = facts.lines.reduce((a, l) => a + (parseNumber(l.netWeight) ?? 0), 0), gross = parseNumber(facts.fields.grossWeight), packs = parseNumber(facts.fields.packages)
+  if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
+  if (need.has('packages') && (facts.fields.packages ?? '').trim() && (packs === null || packs <= 0 || !Number.isInteger(packs))) out.push({ field: 'packages', text: 'Antal kollin ska vara ett heltal större än noll.' })
+  if (need.has('currency') && (facts.fields.currency ?? '').trim() && !/^[A-Za-z]{3}$/.test(facts.fields.currency!.trim())) out.push({ field: 'currency', text: 'Valutan anges med tre bokstäver, till exempel USD.' })
+  return out
+}
+/** Raderna som de skrivs i dokumenten, med enheter och radbelopp. */
+export function docLines(facts: Facts): DocLine[] {
+  const cur = (facts.fields.currency ?? '').trim().toUpperCase()
+  return facts.lines.map((l) => {
+    const q = parseNumber(l.quantity) ?? 0, u = parseNumber(l.unitPrice), n = parseNumber(l.netWeight)
+    return { article: l.article.trim(), description: l.description.trim(), hsCode: l.hsCode.trim() ? fmtCode(kn8(l.hsCode)) : '', origin: l.origin.trim(), quantity: `${num(q)} pcs`, unitPrice: u === null ? '' : `${u.toFixed(u < 20 && Math.round(u * 100) !== u * 100 ? 4 : 2)} ${cur}`.trim(), netWeight: n === null ? '' : weight(n), amount: u === null ? '' : money(q * u) }
+  })
+}
 const PREFIX: Partial<Record<DocType, string>> = { invoice: 'INV', packing: 'PL', bl: 'SI', cmr: 'TI', coo: 'OD' }
 /** Bygger en ny version av varje valt dokument ur samma uppgifter. Värdena kan därför inte skilja sig åt. */
 export function docsFromFacts(sid: string, facts: Facts, types: DocType[], existing: DocRecord[], at: string, by: string): DocRecord[] {
-  const clean = Object.fromEntries(Object.entries(facts).map(([k, v]) => [k, (v ?? '').trim()])) as Facts
+  const lines = docLines(facts), cur = (facts.fields.currency ?? '').trim().toUpperCase(), sums = totalsOf(lines, cur)
+  const head = Object.fromEntries(HEAD.map((k) => [k, (facts.fields[k] ?? '').trim()])) as Partial<Record<FieldKey, string>>
+  const packs = parseNumber(head.packages), gross = parseNumber(head.grossWeight), net = parseNumber(sums.netWeight) ?? 0
+  // Enheter läggs till om de saknas, så att samma uppgift skrivs likadant i alla dokument.
+  if (packs !== null && !/[a-zåäö]/i.test(head.packages!)) head.packages = `${num(packs)} ${packUnit(net, packs)}`
+  if (gross !== null && !/[a-zåäö]/i.test(head.grossWeight!)) head.grossWeight = weight(gross)
+  if (cur) head.currency = cur
   const tag = sid.replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'EGNA'
   return types.map((type) => {
     const version = Math.max(0, ...existing.filter((d) => d.type === type).map((d) => d.version)) + 1
-    const all: Facts = { ...clean, docNo: `${PREFIX[type] ?? type.toUpperCase()}-${tag}-${at.slice(2, 4)}-V${version}`, date: at.slice(0, 10) }
-    return { id: `${sid}-${type}-v${version}`, shipmentId: sid, type, version, state: 'Godkänt utkast', source: 'Skapad', createdAt: at, createdBy: by, note: DRAFT_ONLY[type]?.note ?? 'Skapad i ClearPort ur försändelsens uppgifter.', fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])) }
+    const all: Partial<Record<FieldKey, string>> = { ...head, ...sums, docNo: `${PREFIX[type] ?? type.toUpperCase()}-${tag}-${at.slice(2, 4)}-V${version}`, date: at.slice(0, 10) }
+    const cols = LINE_FIELDS[type]
+    return {
+      id: `${sid}-${type}-v${version}`, shipmentId: sid, type, version, state: 'Godkänt utkast', source: 'Skapad', createdAt: at, createdBy: by, note: DRAFT_ONLY[type]?.note ?? 'Draft created in ClearPort from the shipment details.',
+      fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])), ...(cols ? { lines: lines.map((l) => ({ ...l })) } : {}),
+    }
   })
 }

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docTitle, DRAFT_ONLY, FACT_GROUPS, factsFor, FIELD, locationOf, missingFacts, requiredDocs, unifyPlan, unifyValues, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -14,6 +14,7 @@ import { documentPdf } from '@/lib/pdf'
 import { reviewer } from '@/services/demo'
 import { CUSTOM, REVIEW_STEPS, useStore } from '@/store/store'
 import { party } from '@/data/parties'
+import { COUNTRIES } from '@/data/nomenclature'
 import { Badge, Button, Card, Checkbox, ConfirmModal, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, Notice, Page, Progress, Select, ShipBadge, Table, Td, Th } from '@/ui'
 import { Dropzone } from '@/ui/Dropzone'
 
@@ -200,32 +201,52 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
     </Card>
   )
 }
-/** Skapa dokument: uppgifterna anges en gång och varje dokument byggs ur samma källa, så att de inte kan skilja sig åt. */
+/** Skapa dokument: uppgifterna anges en gång, en rad per produkt, och varje dokument byggs ur samma källa. */
 function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onCreate: (facts: Facts, types: DocType[]) => void }) {
-  const offered = useMemo(() => creatable(ship), [ship]), again = docs.some((d) => d.source === 'Skapad')
+  const register = useStore((x) => x.products)
+  const offered = useMemo(() => creatable(ship), [ship]), had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs]), again = had.length > 0
   const [facts, setFacts] = useState<Facts>(() => factsFor(docs, ship, products))
-  const had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs])
   const [types, setTypes] = useState<DocType[]>(() => (had.length ? offered.filter((t) => had.includes(t)) : offered))
   const [tried, setTried] = useState(false)
-  const need = new Set(types.flatMap((t) => DOC_FIELDS[t])), missing = missingFacts(facts, types)
+  const need = new Set(types.flatMap((t) => DOC_FIELDS[t])), problems = factProblems(facts, types)
+  const cols = (['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight'] as (keyof FactLine)[]).filter((k) => (k !== 'unitPrice' && k !== 'hsCode') || types.some((t) => LINE_FIELDS[t]?.includes(k)))
   const replaces = types.filter((t) => docs.some((d) => d.type === t && d.source !== 'Skapad'))
-  const submit = () => { if (!types.length || missing.length) return setTried(true); onCreate(facts, types) }
+  const sums = totalsOf(docLines(facts), facts.fields.currency)
+  const setLine = (i: number, k: keyof FactLine, v: string) => setFacts({ ...facts, lines: facts.lines.map((l, n) => {
+    if (n !== i) return l
+    const next = { ...l, [k]: v }
+    // Ett artikelnummer som finns i registret fyller i det som saknas på raden
+    const p = k === 'article' ? register.find((x) => x.sku.toUpperCase() === v.trim().toUpperCase()) : undefined
+    return p ? { ...next, description: next.description || p.name, hsCode: next.hsCode || (p.code ?? ''), origin: next.origin || (p.origin ? COUNTRIES[p.origin]?.en ?? '' : '') } : next
+  }) })
+  const bad = (field: string, line?: number) => (tried ? problems.find((x) => x.field === field && x.line === line)?.text : undefined)
+  const submit = () => { if (!types.length || problems.length) return setTried(true); onCreate(facts, types) }
+  const LABEL: Record<keyof FactLine, string> = { article: 'Artikelnummer', description: 'Varubeskrivning', hsCode: 'Varukod', origin: 'Ursprungsland', quantity: 'Antal', unitPrice: `Pris per enhet${facts.fields.currency ? `, ${facts.fields.currency}` : ''}`, netWeight: 'Nettovikt, kg' }
   return (
-    <Modal open wide onClose={onClose} title={again ? 'Ändra uppgifterna' : 'Skapa dokumenten ur samma uppgifter'} sub={again ? 'En ändring ger en ny version av alla valda dokument.' : 'Du anger varje uppgift en gång. Alla dokument får exakt samma värde.'} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" icon={FilePen} onClick={submit}>{again ? 'Skapa ny version' : 'Skapa'} av {types.length} dokument</Button></>}>
+    <Modal open wide="xl" onClose={onClose} title={again ? 'Ändra uppgifterna' : 'Skapa dokumenten ur samma uppgifter'} sub={again ? 'En ändring ger en ny version av alla skapade dokument.' : 'Du anger varje uppgift en gång. Alla dokument får exakt samma värde.'} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" icon={FilePen} onClick={submit}>{again ? 'Skapa ny version' : 'Skapa'} av {types.length} dokument</Button></>}>
       <div className="space-y-5" data-testid="skapa-dokument">
         <fieldset><legend className="mb-2 font-medium">Dokument som ska skapas</legend>
-          <ul className="grid gap-2 sm:grid-cols-2">{offered.map((t) => <li key={t} className="rounded-lg border border-line px-3 py-2"><Checkbox checked={types.includes(t)} onChange={(v) => setTypes(v ? offered.filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} label={DRAFT_ONLY[t]?.sv ?? DOC[t].sv} disabled={had.includes(t)} />{(DRAFT_ONLY[t] || had.includes(t)) && <p className="mt-0.5 pl-6 text-xs text-ink-3">{had.includes(t) ? 'Redan skapat. Uppdateras alltid tillsammans med de andra.' : 'Endast underlag. Utfärdas av någon annan.'}</p>}</li>)}</ul>
+          <ul className="grid gap-2 sm:grid-cols-3">{offered.map((t) => <li key={t} className="rounded-lg border border-line px-3 py-2"><Checkbox checked={types.includes(t)} onChange={(v) => setTypes(v ? offered.filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} label={DRAFT_ONLY[t]?.sv ?? DOC[t].sv} disabled={had.includes(t)} />{(DRAFT_ONLY[t] || had.includes(t)) && <p className="mt-0.5 pl-6 text-xs text-ink-3">{had.includes(t) ? 'Redan skapat. Uppdateras alltid tillsammans med de andra.' : 'Endast underlag. Utfärdas av någon annan.'}</p>}</li>)}</ul>
           {tried && !types.length && <p className="mt-2 text-[13px] text-err" role="alert">Välj minst ett dokument.</p>}
         </fieldset>
         {ship && !again && <Notice>Uppgifterna är hämtade från försändelsen {ship.id} och produktregistret. Kontrollera dem innan du skapar dokumenten.</Notice>}
+        <fieldset data-testid="skapa-rader"><legend className="mb-1 font-medium">Varor, en rad per produkt</legend><p className="mb-2 text-[13px] text-ink-3">Antal, vikt och belopp summeras av ClearPort. Samma rader används i alla dokument.</p>
+          <ul className="space-y-3">{facts.lines.map((l, i) => <li key={i} className="rounded-lg border border-line p-3" data-rad={i}>
+            <div className="mb-2 flex items-center justify-between gap-3"><p className="text-[13px] font-medium text-ink-2">Rad {i + 1}{l.article.trim() ? `, ${l.article.trim()}` : ''}</p>{facts.lines.length > 1 && <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setFacts({ ...facts, lines: facts.lines.filter((_, n) => n !== i) })}>Ta bort raden</Button>}</div>
+            <div className="grid gap-x-3 gap-y-3 sm:grid-cols-6">{cols.map((k) => <Field key={k} label={LABEL[k]} className={k === 'description' ? 'sm:col-span-4' : 'sm:col-span-2'} error={bad(k, i)}>{(fid) => <Input id={fid} data-fact={`${k}-${i}`} value={l[k]} inputMode={k === 'quantity' ? 'numeric' : k === 'unitPrice' || k === 'netWeight' ? 'decimal' : undefined} aria-invalid={bad(k, i) ? true : undefined} onChange={(e) => setLine(i, k, e.target.value)} />}</Field>)}</div>
+          </li>)}</ul>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><Button size="sm" icon={FilePlus2} onClick={() => setFacts({ ...facts, lines: [...facts.lines, emptyLine()] })}>Lägg till rad</Button>
+            <dl className="tnum flex flex-wrap gap-x-6 gap-y-1 text-[13px]" data-testid="skapa-summor" aria-live="polite"><div className="flex gap-1.5"><dt className="text-ink-3">Antal totalt</dt><dd className="font-medium">{sums.quantity.replace(' pcs', ' st')}</dd></div><div className="flex gap-1.5"><dt className="text-ink-3">Nettovikt</dt><dd className="font-medium">{sums.netWeight}</dd></div>{cols.includes('unitPrice') && <div className="flex gap-1.5"><dt className="text-ink-3">Totalbelopp</dt><dd className="font-medium">{sums.total}</dd></div>}</dl></div>
+          {bad('lines') && <p className="mt-2 text-[13px] text-err" role="alert">{bad('lines')}</p>}
+        </fieldset>
         {FACT_GROUPS.map((g) => { const fields = g.fields.filter((k) => need.has(k)); return fields.length > 0 && (
           <fieldset key={g.title}><legend className="mb-2 font-medium">{g.title}</legend>
-            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{fields.map((k) => { const used = types.filter((t) => DOC_FIELDS[t].includes(k)), bad = tried && !(facts[k] ?? '').trim(), longText = k === 'description' || k === 'seller' || k === 'buyer' || k === 'features'
-              return <Field key={k} label={FIELD[k].sv} className={cls(longText && 'sm:col-span-2')} hint={used.length === types.length ? 'Används i alla valda dokument' : `Används i ${used.map((t) => DOC[t].short.toLowerCase()).join(', ')}`} error={bad ? 'Uppgiften behövs i de valda dokumenten.' : undefined}>{(fid) => <Input id={fid} data-fact={k} value={facts[k] ?? ''} aria-invalid={bad || undefined} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })} />}</Field> })}</div>
+            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{fields.map((k) => { const used = types.filter((t) => DOC_FIELDS[t].includes(k))
+              return <Field key={k} label={FIELD[k].sv} className={cls((k === 'seller' || k === 'buyer') && 'sm:col-span-2')} hint={used.length === types.length ? 'Används i alla valda dokument' : `Används i ${used.map((t) => DOC[t].short.toLowerCase()).join(', ')}`} error={bad(k)}>{(fid) => <Input id={fid} data-fact={k} value={facts.fields[k] ?? ''} aria-invalid={bad(k) ? true : undefined} onChange={(e) => setFacts({ ...facts, fields: { ...facts.fields, [k]: e.target.value } })} />}</Field> })}</div>
           </fieldset>) })}
-        {tried && missing.length > 0 && <p className="text-[13px] text-err" role="alert">{missing.length} uppgifter saknas: {missing.map((k) => FIELD[k].sv.toLowerCase()).join(', ')}.</p>}
+        {tried && problems.length > 0 && <Notice tone="warn" title={`${problems.length} ${problems.length === 1 ? 'uppgift behöver rättas' : 'uppgifter behöver rättas'}`}><ul className="list-disc pl-4" role="alert">{problems.slice(0, 8).map((x) => <li key={x.text}>{x.text}</li>)}{problems.length > 8 && <li>och {problems.length - 8} till.</li>}</ul></Notice>}
         {replaces.length > 0 && <Notice tone="warn">Det finns redan {replaces.map((t) => DOC[t].def).join(', ')} från någon annan. De nya versionerna ersätter dem i granskningen. Originalen ligger kvar i listan.</Notice>}
-        <Notice>Dokumenten skapas som utkast och kontrolleras direkt mot varandra och mot produktregistret. Du ansvarar för att uppgifterna stämmer med varorna. Konossement, fraktsedel och ursprungsintyg utfärdas av andra, därför skapas bara underlag till dem.</Notice>
+        <Notice>Dokumenten skapas som utkast och kontrolleras direkt, rad för rad, mot försändelsen och produktregistret. Du ansvarar för att uppgifterna stämmer med varorna. Konossement, fraktsedel och ursprungsintyg utfärdas av andra, därför skapas bara underlag till dem.</Notice>
       </div>
     </Modal>
   )
@@ -301,13 +322,18 @@ function Paper({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err' |
   const block = (k: FieldKey, label?: string) => have.has(k) && <div key={k} className="min-w-0"><p className="text-[10.5px] tracking-wide text-[#6b7280]">{label ?? FIELD[k].en}</p><div className="mt-0.5"><V k={k} /></div></div>
   const line = (['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice'] as FieldKey[]).filter((k) => have.has(k))
   const sums = (['packages', 'netWeight', 'grossWeight', 'total', 'currency'] as FieldKey[]).filter((k) => have.has(k))
+  // Flera produkter visas på var sin rad. Dokumentets sammanlagda uppgifter står under raderna.
+  const rows = d.lines && d.lines.length > 1 && LINE_FIELDS[d.type] ? d.lines : null, rowCols = rows ? LINE_FIELDS[d.type]! : []
+  const totals = rows ? (['quantity', ...sums] as FieldKey[]).filter((k) => have.has(k)) : sums
+  const dev = rows ? (['article', 'description', 'hsCode', 'origin'] as FieldKey[]).filter((k) => have.has(k) && (flags.has(k) || focus === k)) : []
   return (
     <div ref={box} lang="en" data-theme="ljus" className="mx-auto min-h-[560px] max-w-[680px] bg-surface text-ink px-6 py-7 text-[12.5px] leading-[18px] shadow-pop sm:px-9">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-navy-900 pb-3"><div><p className="text-[17px] leading-6 font-bold tracking-[0.02em]">{docTitle(d).en}</p><p className="text-[10.5px] text-[#6b7280]">Fictitious document for demonstration</p></div><div className="text-right">{have.has('docNo') && <p><span className="text-[#6b7280]">No </span><V k="docNo" big /></p>}{have.has('date') && <p><span className="text-[#6b7280]">Date </span><V k="date" /></p>}</div></div>
       <div className="grid gap-x-8 gap-y-4 border-b border-line py-4 sm:grid-cols-2">{block('seller', d.type === 'bl' ? 'Shipper' : d.type === 'spec' ? 'Manufacturer' : undefined)}{block('buyer', d.type === 'bl' ? 'Consignee' : undefined)}{block('incoterm')}{block('portLoad')}{block('portDischarge')}{block('container')}</div>
-      {line.length > 0 && <div className="py-4">{d.type === 'spec' ? <div className="grid gap-4">{line.map((k) => block(k))}{block('material')}{block('features')}</div> : <div className="overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="border-b border-ink-3/40 align-bottom text-[10.5px] text-[#6b7280]">{line.map((k) => <th key={k} className="py-1.5 pr-3 font-medium">{FIELD[k].en}</th>)}</tr></thead><tbody><tr className="align-top">{line.map((k) => <td key={k} className={cls('py-2.5 pr-3', k === 'description' ? 'min-w-40' : 'min-w-16')}><V k={k} /></td>)}</tr></tbody></table></div>}</div>}
-      {sums.length > 0 && <dl className="ml-auto w-full max-w-72 border-t border-ink-3/40 pt-2">{sums.map((k) => <div key={k} className="flex justify-between gap-6 py-1.5"><dt className="text-[#6b7280]">{FIELD[k].en}</dt><dd className="tnum text-right"><V k={k} big={k === 'total'} /></dd></div>)}</dl>}
-      {d.note && <p className="mt-6 border-t border-line pt-3 text-[11px] text-[#6b7280]" lang="sv">{d.note}</p>}
+      {rows && <div className="py-4"><div className="overflow-x-auto"><table className="w-full border-collapse text-left" data-testid="varurader"><thead><tr className="border-b border-ink-3/40 align-bottom text-[10.5px] text-[#6b7280]"><th className="py-1.5 pr-3 font-medium">#</th>{rowCols.map((k) => <th key={k} className={cls('py-1.5 pr-3 font-medium', (k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount') && 'text-right')}>{LINE_LABEL[k]}</th>)}</tr></thead><tbody>{rows.map((l, i) => <tr key={i} className="border-b border-line align-top last:border-0"><td className="py-2 pr-3 text-[#6b7280]">{i + 1}</td>{rowCols.map((k) => <td key={k} className={cls('py-2 pr-3', k === 'description' ? 'min-w-40' : 'whitespace-nowrap', (k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount') && 'tnum text-right')}>{l[k] || '(blank)'}</td>)}</tr>)}</tbody></table></div>{dev.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{dev.map((k) => block(k, `${FIELD[k].en}, as stated`))}</div>}</div>}
+      {!rows && line.length > 0 && <div className="py-4">{d.type === 'spec' ? <div className="grid gap-4">{line.map((k) => block(k))}{block('material')}{block('features')}</div> : <div className="overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="border-b border-ink-3/40 align-bottom text-[10.5px] text-[#6b7280]">{line.map((k) => <th key={k} className="py-1.5 pr-3 font-medium">{FIELD[k].en}</th>)}</tr></thead><tbody><tr className="align-top">{line.map((k) => <td key={k} className={cls('py-2.5 pr-3', k === 'description' ? 'min-w-40' : k === 'article' && !/[,;]/.test(d.fields.article ?? '') ? 'min-w-16 whitespace-nowrap' : 'min-w-16')}><V k={k} /></td>)}</tr></tbody></table></div>}</div>}
+      {totals.length > 0 && <dl className="ml-auto w-full max-w-72 border-t border-ink-3/40 pt-2">{totals.map((k) => <div key={k} className="flex justify-between gap-6 py-1.5"><dt className="text-[#6b7280]">{rows && (k === 'quantity' || k === 'netWeight') ? `Total ${FIELD[k].en.toLowerCase()}` : FIELD[k].en}</dt><dd className="tnum text-right"><V k={k} big={k === 'total'} /></dd></div>)}</dl>}
+      {d.note && <p className="mt-6 border-t border-line pt-3 text-[11px] text-[#6b7280]" lang={d.source === 'Skapad' ? 'en' : 'sv'}>{d.note}</p>}
     </div>
   )
 }

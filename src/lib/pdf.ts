@@ -1,6 +1,6 @@
 import type { jsPDF } from 'jspdf'
 import type { Classification } from '@/engine/classify'
-import { DOC_FIELDS, docTitle, FIELD } from '@/engine/documents'
+import { DOC_FIELDS, docTitle, FIELD, LINE_FIELDS, LINE_LABEL } from '@/engine/documents'
 import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
@@ -27,6 +27,17 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
     y += 5 * lines.length + 3.5
     d.setDrawColor(228).line(18, y - 4.6, 192, y - 4.6)
   }
+  // Varurader, en per produkt, så att antal och vikt per artikel står kvar i den nedladdade filen
+  const cols = LINE_FIELDS[doc.type]
+  if (cols && doc.lines && doc.lines.length > 1) {
+    d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3))
+    doc.lines.forEach((l, i) => {
+      const rows = d.setFont('helvetica', 'normal').setFontSize(8.5).splitTextToSize(t(`${i + 1}. ${cols.map((k) => `${LINE_LABEL[k]}: ${l[k] || '-'}`).join(' | ')}`), 174) as string[]
+      if (y + 4.2 * rows.length > 280) { d.addPage(); y = 20 }
+      d.text(rows, 18, (y += 5.5)); y += 4.2 * (rows.length - 1)
+    })
+  }
+  if (doc.source === 'Skapad' && doc.note) d.setFont('helvetica', 'italic').setFontSize(8.5).text(d.splitTextToSize(t(doc.note), 174) as string[], 18, Math.min(y + 10, 278))
   foot(d, `ClearPort demo. Fictitious parties and goods. Version ${doc.version}.`)
   return d.output('blob')
 }
