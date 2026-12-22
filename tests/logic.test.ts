@@ -30,7 +30,7 @@ describe('ROI', () => {
     expect(r.roi).toBeCloseTo(345.2, 1)
   })
   it('visar förlust när effekten uteblir', () => {
-    const r = roi({ ...ROI_DEFAULT, timeSaving: 0, errorReduction: 0 })
+    const r = roi({ ...ROI_DEFAULT, minutesAfter: 15 })
     expect(r.year).toBe(-2_995 * 12)
     expect(r.payback).toBeNull()
   })

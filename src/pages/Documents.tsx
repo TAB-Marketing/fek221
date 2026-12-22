@@ -1,9 +1,9 @@
 import { zipSync } from 'fflate'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Download, FilePlus2, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, FilePlus2, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Check as CheckRow, DocRecord, DocType, FieldKey, Finding } from '@/data/types'
+import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Shipment, ShipmentStatus } from '@/data/types'
 import { activeDocs, correctedVersion, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, FIELD, locationOf, requiredDocs } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
@@ -37,6 +37,11 @@ export function Documents() {
   const pick = (to: string) => { setDocId(null); setQs({ forsandelse: to }, { replace: true }) }
   const missing = ship ? requiredDocs(ship).filter((t) => !active.some((d) => d.type === t)) : []
   const open = shown.filter((f) => f.state !== 'Åtgärdad'), demoFix = !!ship && docs.some((d) => d.source === 'Demo') && open.some((f) => f.fix.length > 0)
+  // Före en ny granskning visas läget från den förra. Efter granskningen visas det nya.
+  const known = ship?.reviewed || r.phase === 'done' ? findings : []
+  const base = s.baselines[id] ?? known.map((f) => ({ id: f.id, title: f.title, severity: f.severity, label: '', before: [] }))
+  const openNow = known.filter((f) => f.state !== 'Åtgärdad')
+  const allDone = r.phase === 'done' && base.length > 0 && openNow.length === 0 && !docs.some((d) => d.state === 'Utkast')
   const drafts = docs.filter((d) => d.state === 'Utkast'), stale = r.phase === 'done' && docs.some((d) => d.state === 'Godkänt utkast' && d.createdAt > (ship?.runs.at(-1)?.at ?? ''))
 
   const upload = async (files: File[]) => {
@@ -81,21 +86,22 @@ export function Documents() {
       </div></Card>
 
       {r.phase === 'running' && <Card className="mb-5 animate-rise" title="Granskningen pågår"><Progress value={((r.step + 1) / REVIEW_STEPS.length) * 100} label="Granskningens förlopp" /><ol className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-4" aria-live="polite">{REVIEW_STEPS.map((x, i) => <li key={x} className={cls('flex items-center gap-2 text-[13px]', i > r.step && 'text-ink-3', i === r.step && 'font-medium')}>{i < r.step ? <CircleCheck size={16} className="shrink-0 text-ok" aria-label="Klart" /> : i === r.step ? <LoaderCircle size={16} className="shrink-0 animate-spin text-cobalt-600" aria-label="Pågår" /> : <span className="size-4 shrink-0 rounded-full border border-line" aria-hidden />}{x}</li>)}</ol></Card>}
-      {r.phase === 'done' && <Summary checks={r.checks} findings={shown} missing={missing.length} previous={r.previous} />}
-      {stale && <Notice tone="warn" className="mb-5" title="Resultatet är inte uppdaterat">Ett rättelseutkast har godkänts efter den senaste granskningen. Granska igen.</Notice>}
+      {docs.length > 0 && r.phase !== 'running' && <Summary after={r.phase === 'done'} docs={active.length} base={base} open={openNow} checks={r.checks} missing={missing.length} status={ship?.status} run={ship?.runs.length ?? 0} />}
+      {allDone && <Outcome base={base} findings={findings} ship={ship} onApprove={() => s.approveShipment(id)} />}
+      {stale && <Notice tone="warn" className="mb-5" title="Resultatet är inte uppdaterat"><span className="flex flex-wrap items-center gap-3">Ett rättelseutkast har godkänts efter den senaste granskningen.<Button size="sm" variant="primary" icon={RefreshCw} onClick={() => void s.runReview()}>Kör ny granskning</Button></span></Notice>}
 
       <div className="grid gap-5 xl:grid-cols-[250px_minmax(0,1fr)_380px]">
         <Card title="Dokument" pad={false} className="self-start">
           <ul className="px-2 pb-2">
             {docs.map((d) => { const bad = open.some((f) => f.refs.some((x) => x.docId === d.id && x.deviates)), old = !active.includes(d) && d.state !== 'Utkast'
-              return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{DOC[d.type].sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
+              return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{DOC[d.type].sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{sel?.refs.some((x) => x.docId === d.id) ? <span className="mt-0.5 shrink-0 rounded bg-cobalt-600 px-1.5 text-[11px] leading-[18px] font-medium text-white">Berörs</span> : bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
             {missing.map((t) => <li key={t} className="flex items-center gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="text-warn" aria-hidden /><span>{DOC[t].sv}<span className="block text-xs text-warn">Saknas</span></span></li>)}
           </ul>
           <div className="border-t border-line p-3"><Dropzone compact multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Ladda upp dokument" sub="PDF, bild eller text. Flera åt gången." />
             {docs.some((d) => d.source === 'Demo') && <div className="mt-2 flex flex-col items-start gap-0.5"><Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('original')}>Original som PDF (zip)</Button>{demoFix && <Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('corrected')}>Rättade som PDF (zip)</Button>}</div>}</div>
         </Card>
 
-        <div className="min-w-0">{doc ? <Viewer key={doc.id} d={doc} active={active.includes(doc)} findings={open} selected={sel} onEdit={() => setEdit(doc.id)} /> : <Card><Empty icon={Upload} title="Inga dokument ännu"><p>Ladda upp fakturan, packlistan och övriga handlingar, eller prova exemplet med 500 kontorsstolar.</p><Button className="mt-4" icon={FileText} onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</Button></Empty></Card>}</div>
+        <div className="min-w-0 space-y-5">{sel && sel.refs.length > 0 && <Compare f={sel} docs={docs} current={doc?.id} onShow={setDocId} />}{doc ? <Viewer key={doc.id} d={doc} active={active.includes(doc)} findings={open} selected={sel} onEdit={() => setEdit(doc.id)} /> : <Card><Empty icon={Upload} title="Inga dokument ännu"><p>Ladda upp fakturan, packlistan och övriga handlingar, eller prova exemplet med 500 kontorsstolar.</p><Button className="mt-4" icon={FileText} onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</Button></Empty></Card>}</div>
 
         <div className="min-w-0 space-y-5">
           {drafts.length > 0 && <Card title="Utkast att godkänna"><ul className="space-y-3">{drafts.map((d) => <li key={d.id}><p className="font-medium">{docName(d)}</p><p className="text-[13px] text-ink-3">{d.note}. {d.createdBy}, {dateTime(d.createdAt)}</p><div className="mt-2 flex gap-2"><Button size="sm" variant="primary" icon={Check} onClick={() => s.approveDraft(id, d.id)}>Godkänn utkast</Button><Button size="sm" onClick={() => setDocId(d.id)}>Visa</Button></div></li>)}</ul></Card>}
@@ -103,7 +109,7 @@ export function Documents() {
             : <Card title={r.phase === 'done' ? (open.length ? `${open.length} ${open.length === 1 ? 'avvikelse' : 'avvikelser'}` : 'Avvikelser') : 'Resultat'} pad={false} action={demoFix && <Button size="sm" onClick={() => s.loadCorrected()}>Läs in korrigerad version</Button>}>
               {r.phase !== 'done' ? <Empty icon={FileSearch} title={r.phase === 'running' ? 'Resultatet visas strax' : 'Ännu inte granskat'}>{r.phase === 'idle' && (r.previous !== null ? `Den förra granskningen hittade ${r.previous} avvikelser. Granska igen för att se om de är åtgärdade.` : 'Granska dokumenten för att se avvikelser mellan dem.')}</Empty>
                 : shown.length ? <ul className="divide-y divide-line-2 border-t border-line">{shown.map((f) => <li key={f.id}><button type="button" onClick={() => s.setReview({ selected: f.id })} className="flex w-full items-start gap-3 px-5 py-3 text-left transition-colors hover:bg-canvas">{f.state === 'Åtgärdad' ? <CircleCheck size={17} className="mt-0.5 shrink-0 text-ok" aria-hidden /> : f.severity === 'Kritiskt fel' ? <CircleAlert size={17} className="mt-0.5 shrink-0 text-err" aria-hidden /> : <TriangleAlert size={17} className="mt-0.5 shrink-0 text-warn" aria-hidden />}<span className="min-w-0 flex-1"><span className={cls('block font-medium', f.state === 'Åtgärdad' && 'text-ink-3 line-through')}>{f.title}</span><span className="block text-[13px] text-ink-3">{f.severity}{f.state !== 'Öppen' ? ` · ${f.state}` : ''}</span></span><ChevronRight size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden /></button></li>)}</ul>
-                  : <div className="px-5 py-6"><p className="flex items-center gap-2 font-medium text-ok"><ShieldCheck size={18} aria-hidden />Inga avvikelser hittades</p><p className="mt-1 text-[13px] text-ink-2">Det betyder att de kontrollerade uppgifterna stämmer överens. Det garanterar inte att myndigheter godkänner handlingarna.</p>{ship && ship.status === 'Klar för internt godkännande' && <Button variant="primary" className="mt-4" icon={Check} onClick={() => s.approveShipment(id)}>Godkänn försändelsen internt</Button>}</div>}
+                  : <div className="px-5 py-6"><p className="flex items-center gap-2 font-medium text-ok"><ShieldCheck size={18} aria-hidden />Inga avvikelser hittades</p><p className="mt-1 text-[13px] text-ink-2">Det betyder att de kontrollerade uppgifterna stämmer överens. Det garanterar inte att myndigheter godkänner handlingarna.</p>{ship && !allDone && ship.status === 'Klar för intern granskning' && <Button variant="primary" className="mt-4" icon={Check} onClick={() => s.approveShipment(id)}>Godkänn försändelsen internt</Button>}</div>}
             </Card>}
         </div>
       </div>
@@ -116,14 +122,47 @@ export function Documents() {
   )
 }
 
-function Summary({ checks, findings, missing, previous }: { checks: CheckRow[]; findings: Finding[]; missing: number; previous: number | null }) {
-  const open = findings.filter((f) => f.state !== 'Åtgärdad'), done = checks.filter((c) => c.status !== 'Ej kontrollerbar')
-  const cells: [string, number, string?][] = [['Genomförda kontroller', done.length], ['Godkända', done.filter((c) => c.status === 'Godkänd').length, 'text-ok'], ['Kritiska fel', open.filter((f) => f.severity === 'Kritiskt fel').length, 'text-err'], ['Varningar', open.filter((f) => f.severity === 'Varning').length, 'text-warn'], ['Saknade dokument', missing, missing ? 'text-warn' : undefined], ['Rekommenderade åtgärder', open.length]]
+const statusTone = { 'Inte granskad': 'neutral', 'Inget kunde kontrolleras': 'warn', 'Ny granskning krävs': 'warn', 'Avvikelser att hantera': 'err', 'Klar för intern granskning': 'ok', 'Godkänd internt': 'ok' } as const
+/** Samma fem mått före och efter en granskning, så att skillnaden syns direkt. */
+function Summary({ after, docs, base, open, checks, missing, status, run }: { after: boolean; docs: number; base: Baseline[]; open: Finding[]; checks: CheckRow[]; missing: number; status?: ShipmentStatus; run: number }) {
+  const reviewed = after || run > 0 || base.length > 0
+  const fixed = Math.max(0, base.length - open.length), done = checks.filter((c) => c.status !== 'Ej kontrollerbar')
+  const state: keyof typeof statusTone = !reviewed ? 'Inte granskad' : !after ? 'Ny granskning krävs' : open.length ? 'Avvikelser att hantera' : !done.length ? 'Inget kunde kontrolleras' : status === 'Godkänd internt' ? 'Godkänd internt' : 'Klar för intern granskning'
+  const cells: [string, number | null, string?][] = [['Identifierade avvikelser', reviewed ? base.length : null], ['Kritiska avvikelser', reviewed ? base.filter((b) => b.severity === 'Kritiskt fel').length : null, 'text-err'], ['Rättade avvikelser', reviewed ? fixed : null, 'text-ok'], ['Kvarvarande avvikelser', reviewed ? open.length : null, 'text-err']]
   return (
-    <section aria-label="Sammanfattning" className="mb-5 animate-rise overflow-hidden rounded-card border border-line bg-line shadow-card">
-      <dl className="grid grid-cols-2 gap-px sm:grid-cols-3 xl:grid-cols-6">{cells.map(([k, v, c]) => <div key={k} className="flex flex-col-reverse justify-end bg-white px-5 py-3.5"><dt className="text-[13px] text-ink-2">{k}</dt><dd className={cls('tnum text-2xl leading-8 font-semibold', v > 0 && c)}>{v}</dd></div>)}</dl>
-      {previous !== null && <p className="border-t border-line bg-white px-5 py-2.5 text-[13px]">Förra granskningen hittade {previous} avvikelser. Nu återstår {open.length}.</p>}
+    <section aria-label="Sammanfattning" data-testid="sammanfattning" data-state={state} className="mb-5 animate-rise overflow-hidden rounded-card border border-line bg-white shadow-card">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-2.5"><h2 className="font-semibold">Sammanfattning</h2><Badge tone={after ? 'info' : 'neutral'}>{after ? (run > 1 ? `Efter granskning ${run}` : 'Efter granskningen') : reviewed ? 'Före ny granskning' : 'Före granskningen'}</Badge>
+        <p className="text-[13px] text-ink-2">{after ? `${done.length} kontroller genomförda, ${done.filter((c) => c.status === 'Godkänd').length} utan anmärkning.${missing ? ` ${missing} dokument saknas.` : ''}` : reviewed ? 'Dokumenten har ändrats sedan den förra granskningen. Siffrorna gäller den förra.' : `${docs} dokument är inlästa och väntar på granskning.`}</p></div>
+      <dl className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 xl:grid-cols-5">{cells.map(([k, v, c]) => <div key={k} className="flex flex-col-reverse justify-end bg-white px-5 py-3.5"><dt className="text-[13px] text-ink-2">{k}</dt><dd className={cls('tnum text-2xl leading-8 font-semibold', v === null ? 'text-ink-3' : v > 0 && c)}>{v ?? '–'}</dd></div>)}
+        <div className="col-span-2 flex flex-col-reverse justify-end bg-white px-5 py-3.5 sm:col-span-2 xl:col-span-1"><dt className="text-[13px] text-ink-2">Status för intern granskning</dt><dd className="flex h-8 items-center"><Badge tone={statusTone[state]}>{state}</Badge></dd></div></dl>
     </section>
+  )
+}
+/** Resultatvyn när alla avvikelser är hanterade. Visar vad som stod före och vad som står efter. */
+function Outcome({ base, findings, ship, onApprove }: { base: Baseline[]; findings: Finding[]; ship?: Shipment; onApprove: () => void }) {
+  const marked = (b: Baseline) => findings.some((f) => f.id === b.id)
+  const lines = (xs: { source: string; value: string; deviates?: boolean }[]) => xs.map((x, i) => <span key={i} className="block"><span className="text-ink-3">{x.source}: </span><span className={cls('tnum', x.deviates && 'font-medium text-err')}>{x.value}</span></span>)
+  return (
+    <div data-testid="resultat" className="mb-5 scroll-mt-5"><Card pad={false} className="animate-rise">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4"><span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ok-bg text-ok"><ShieldCheck size={22} aria-hidden /></span>
+        <div className="min-w-0 flex-1 basis-72"><h2 className="text-base font-semibold">{ship?.status === 'Godkänd internt' ? 'Godkänd internt' : 'Klar för intern granskning'}</h2><p className="text-ink-2">{base.length === 1 ? 'Avvikelsen är hanterad' : `Alla ${base.length} avvikelser är hanterade`} och inga kvarstår. Det är ClearPorts egen kontroll. Ingen myndighet har granskat eller godkänt dokumenten.</p></div>
+        {ship?.status === 'Klar för intern granskning' && <Button variant="primary" icon={Check} onClick={onApprove}>Godkänn försändelsen internt</Button>}</div>
+      <Table><thead><tr><Th>Avvikelse</Th><Th>Före</Th><Th>Efter</Th><Th>Resultat</Th></tr></thead><tbody>{base.map((b) => <tr key={b.id}><Td className="min-w-44 py-2.5 align-top"><span className="font-medium">{b.title}</span><span className="block text-xs text-ink-3">{b.severity}</span></Td>
+        <Td className="min-w-48 py-2.5 align-top text-[13px]">{b.before.length ? lines(b.before) : <span className="text-ink-3">Värdet sparades inte</span>}{b.registry && <span className="block"><span className="text-ink-3">Produktregistret: </span><span className="tnum">{b.registry}</span></span>}</Td>
+        <Td className="min-w-48 py-2.5 align-top text-[13px]">{marked(b) ? <span className="text-ink-2">Dokumenten är oförändrade</span> : b.after?.length ? lines(b.after) : <span className="text-ink-3">–</span>}</Td>
+        <Td className="py-2.5 align-top"><Badge tone="ok" icon={Check}>{marked(b) ? 'Markerad som genomförd' : 'Rättad'}</Badge></Td></tr>)}</tbody></Table>
+    </Card></div>
+  )
+}
+/** Visar samma uppgift i alla dokument som berörs av den valda avvikelsen, sida vid sida. */
+function Compare({ f, docs, current, onShow }: { f: Finding; docs: DocRecord[]; current?: string; onShow: (id: string) => void }) {
+  return (
+    <Card pad={false} className="animate-rise" title="Samma uppgift i alla berörda dokument" sub="Välj ett dokument för att se uppgiften markerad i sitt sammanhang.">
+      <div className="overflow-hidden border-t border-line"><ul className="-mr-px -mb-px grid sm:grid-cols-2 2xl:grid-cols-3 [&>li]:border-r [&>li]:border-b [&>li]:border-line" data-testid="jamforelse">{f.refs.map((x, i) => { const d = docs.find((q) => q.id === x.docId)
+        return <li key={i} className="bg-white"><button type="button" disabled={!d} aria-pressed={current === x.docId} onClick={() => onShow(x.docId)} className={cls('flex h-full w-full flex-col px-4 py-3 text-left transition-colors', current === x.docId ? 'bg-cobalt-50' : 'hover:bg-canvas')}><span className="flex items-center gap-2 text-[13px] font-medium"><FileText size={15} className={x.deviates ? 'text-err' : 'text-ink-3'} aria-hidden />{DOC[x.type].sv}{d && <span className="font-normal text-ink-3">v{d.version}</span>}</span>
+          <span className="mt-1 text-xs text-ink-3">{FIELD[x.field].sv}</span><span className={cls('tnum mt-0.5 line-clamp-2 self-start rounded px-1.5 py-0.5 text-[15px] font-semibold', x.deviates ? 'bg-err-bg text-err' : 'bg-canvas')}>{x.value || 'Saknas'}</span><span className="mt-1 text-xs text-ink-3">{x.location}{x.deviates ? ' · avviker' : ''}</span></button></li> })}
+        {f.registry && <li className="flex flex-col bg-white px-4 py-3"><span className="flex items-center gap-2 text-[13px] font-medium"><Database size={15} className="text-ink-3" aria-hidden />Produktregistret</span><span className="mt-1 text-xs text-ink-3">Jämförelsevärde</span><span className="tnum mt-0.5 self-start rounded bg-canvas px-1.5 py-0.5 text-[15px] font-semibold">{f.registry}</span></li>}</ul></div>
+    </Card>
   )
 }
 function Matrix({ checks, types, findings, onPick }: { checks: CheckRow[]; types: DocType[]; findings: Finding[]; onPick: (f: Finding) => void }) {
@@ -150,7 +189,7 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
       <div className="space-y-4 px-5 py-4">
         <p>{f.what}</p>
         {f.refs.length > 0 && <div><h3 className="mb-1.5 text-[13px] font-medium">Uppgifter i dokumenten</h3><ul className="overflow-hidden rounded-lg border border-line">{f.refs.map((x, i) => <li key={i} className="border-t border-line-2 first:border-0"><button type="button" onClick={() => docs.some((d) => d.id === x.docId) && onShow(x.docId)} className={cls('w-full px-3 py-2 text-left transition-colors', x.deviates ? 'bg-err-bg hover:bg-err-bg/70' : 'hover:bg-canvas')}><span className="flex justify-between gap-3"><span className="font-medium">{DOC[x.type].sv}</span><span className={cls('tnum text-right', x.deviates && 'font-semibold text-err')}>{x.value || 'Saknas'}</span></span><span className="block text-xs text-ink-3">{FIELD[x.field].sv} · {x.location}{x.deviates ? ' · avviker' : ''}</span></button></li>)}{f.registry && <li className="border-t border-line-2 px-3 py-2"><span className="flex justify-between gap-3"><span className="font-medium">Produktregistret</span><span className="tnum text-right">{f.registry}</span></span></li>}</ul></div>}
-        <div><h3 className="text-[13px] font-medium">Möjlig konsekvens</h3><p className="text-ink-2">{f.consequence}</p></div><div><h3 className="text-[13px] font-medium">Rekommenderad åtgärd</h3><p className="text-ink-2">{f.recommendation}</p></div>
+        <div><h3 className="text-[13px] font-medium">Varför behöver det kontrolleras?</h3><p className="text-ink-2">{f.consequence}</p></div><div><h3 className="text-[13px] font-medium">Rekommenderad åtgärd</h3><p className="text-ink-2">{f.recommendation}</p></div>
       </div>
       {f.state !== 'Åtgärdad' && <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3"><Button size="sm" variant={f.fix.length ? 'secondary' : 'primary'} icon={MailQuestion} disabled={f.state === 'Komplettering begärd'} onClick={() => s.requestCompletion(ship, f)}>{f.state === 'Komplettering begärd' ? 'Komplettering begärd' : 'Begär komplettering'}</Button>{f.fix.length > 0 && <Button size="sm" variant="primary" icon={PencilLine} onClick={onDraft}>Rätta i utkast</Button>}<Button size="sm" icon={Check} onClick={onResolve}>Markera som genomförd</Button><Button size="sm" icon={RefreshCw} onClick={() => void s.runReview()}>Kör ny granskning</Button></div>}
     </Card>
@@ -222,7 +261,7 @@ function FileView({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err
         if (!f) return live && setState({ kind: 'gone' })
         if (f.type.startsWith('image/')) { url = URL.createObjectURL(f); return live && setState({ kind: 'img', url }) }
         if (!/pdf/i.test(f.type) && !/\.pdf$/i.test(d.fileName ?? '')) { const text = await f.text(); return live && setState({ kind: 'text', text }) }
-        const { getDocument } = await pdfjs(), pdf = await getDocument({ data: await f.arrayBuffer() }).promise, pages: string[] = []
+        const { getDocument } = await pdfjs(), pdf = await getDocument({ data: await f.arrayBuffer(), verbosity: 0 }).promise, pages: string[] = []
         for (let n = 1; n <= Math.min(pdf.numPages, 10) && live; n++) {
           const p = await pdf.getPage(n), v = p.getViewport({ scale: 1.6 }), c = document.createElement('canvas')
           c.width = v.width; c.height = v.height

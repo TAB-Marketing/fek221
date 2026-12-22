@@ -1,17 +1,18 @@
-import { Camera, Check, ChevronDown, CircleCheck, Database, ExternalLink, FileDown, FileSpreadsheet, FileText, ImageUp, Link2, LoaderCircle, PencilLine, RefreshCw, Save, ScanSearch, Send, Text, UploadCloud, UserRoundCheck, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Camera, Check, ChevronDown, CircleCheck, CircleHelp, Database, ExternalLink, FileDown, FileSpreadsheet, FileText, ImageUp, Link2, LoaderCircle, PencilLine, RefreshCw, Save, ScanSearch, Send, Text, UploadCloud, UserRoundCheck, type LucideIcon } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { COUNTRIES, country, tariff, TARIFF } from '@/data/nomenclature'
 import { CATEGORIES, FAMILIES } from '@/data/products'
 import type { Product } from '@/data/types'
 import { detectAnswers, identify, missingQuestions, PROFILES, type Profile } from '@/engine/classify'
+import { explain, levelCode, type Origin } from '@/engine/explain'
 import { profileFor } from '@/engine/profiles'
 import { readPdf } from '@/lib/extract'
 import { download, readTable } from '@/lib/files'
-import { cls, code, duty, num } from '@/lib/format'
+import { cls, code, date, duty, num } from '@/lib/format'
 import { classificationPdf } from '@/lib/pdf'
 import { classifier } from '@/services/demo'
-import { CLASSIFY_STEPS, type Method, useStore } from '@/store/store'
+import { CLASSIFY_STEPS, ERP_SYNC_STEPS, type Method, useStore } from '@/store/store'
 import { Badge, Button, Card, ConfirmModal, Dl, Field, Input, Modal, Notice, Page, ProductBadge, Progress, SearchInput, Select, Segmented, Table, Td, Textarea, Th } from '@/ui'
 import { Dropzone } from '@/ui/Dropzone'
 import { Code, imageUrl, Thumb } from '@/ui/product'
@@ -257,7 +258,7 @@ function Analysing() {
 
 function Result() {
   const s = useStore(), c = s.classify, r = c.result!, p = profileFor(c.profileId!)
-  const [why, setWhy] = useState(true), [modal, setModal] = useState<'manual' | 'more' | 'approve' | null>(null)
+  const [modal, setModal] = useState<'manual' | 'more' | 'approve' | null>(null)
   const final = c.override?.code ?? r.taric ?? r.code, t = tariff(final)
   const tone = r.confidence >= 85 ? 'ok' : r.confidence >= s.settings.ai.threshold - 15 ? 'warn' : 'err'
   const exportPdf = async () => {
@@ -281,19 +282,80 @@ function Result() {
             {c.override && <Notice title="Koden är vald manuellt">Motivering: {c.override.reason}</Notice>}
           </div>
           <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-            <Button variant="primary" icon={UserRoundCheck} disabled={!final || c.done.approved} onClick={() => setModal('approve')}>{c.done.approved ? 'Godkänd internt' : 'Godkänn internt'}</Button><Button icon={PencilLine} onClick={() => setModal('manual')}>Ändra manuellt</Button><Button icon={RefreshCw} onClick={() => setModal('more')}>Begär ytterligare analys</Button><Button icon={Send} disabled={c.done.sent} onClick={s.sendToSpecialist}>{c.done.sent ? 'Skickad till specialist' : 'Skicka till tullspecialist'}</Button><Button icon={Save} disabled={c.done.saved} onClick={() => s.saveClassification()}>{c.done.saved ? 'Sparad i registret' : 'Spara i registret'}</Button><Button icon={UploadCloud} disabled={!c.done.approved || c.done.synced} title={c.done.approved ? undefined : 'Koden måste godkännas först'} onClick={s.syncClassification}>{c.done.synced ? 'Synkad med ERP' : 'Synkronisera till ERP'}</Button><Button icon={FileDown} onClick={() => void exportPdf()}>Exportera PDF</Button>
+            <Button variant="primary" icon={UserRoundCheck} disabled={!final || c.done.approved} onClick={() => setModal('approve')}>{c.done.approved ? 'Godkänd internt' : 'Godkänn internt'}</Button><Button icon={PencilLine} onClick={() => setModal('manual')}>Ändra manuellt</Button><Button icon={RefreshCw} onClick={() => setModal('more')}>Begär ytterligare analys</Button><Button icon={Send} disabled={c.done.sent} onClick={s.sendToSpecialist}>{c.done.sent ? 'Skickad till specialist' : 'Skicka till tullspecialist'}</Button><Button icon={Save} disabled={c.done.saved} onClick={() => s.saveClassification()}>{c.done.saved ? 'Sparad i registret' : 'Spara i registret'}</Button><Button icon={UploadCloud} disabled={!c.done.approved || c.done.synced} title={c.done.approved ? undefined : 'Koden måste godkännas först'} onClick={() => void s.syncClassification()}>{c.done.synced ? 'Synkad med Dynamics 365' : 'Synkronisera med Dynamics 365'}</Button><Button icon={FileDown} onClick={() => void exportPdf()}>Exportera PDF</Button>
           </div>
           {c.done.saved && c.productId && <p className="mt-3 text-[13px]"><Link to={`/produkter?produkt=${c.productId}`} className="font-medium text-cobalt-700 hover:underline">Öppna produkten i registret</Link></p>}
         </Card>
-        <Card pad={false}><button type="button" aria-expanded={why} onClick={() => setWhy(!why)} className="flex w-full items-center justify-between px-5 py-3.5 text-left text-[15px] font-semibold">Varför föreslås denna varukod?<ChevronDown size={18} className={cls('text-ink-3 transition-transform', why && 'rotate-180')} aria-hidden /></button>
-          {why && <div className="space-y-4 border-t border-line px-5 py-4"><ol className="space-y-2">{r.reasons.map((x, i) => <li key={x} className="flex gap-3"><span className="tnum text-ink-3">{i + 1}</span>{x}</li>)}</ol>{r.notes.length > 0 && <div><h3 className="mb-1 text-[13px] font-medium">Att tänka på</h3><ul className="space-y-1 text-[13px] text-ink-2">{r.notes.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-            <div><h3 className="mb-1 text-[13px] font-medium">Källor att kontrollera mot</h3><ul className="space-y-1">{r.sources.map((x) => <li key={x.label}>{x.url ? <a href={x.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cobalt-700 hover:underline">{x.label}<ExternalLink size={13} aria-hidden /></a> : x.label}</li>)}</ul></div></div>}</Card>
-        {s.settings.ai.showAlternatives && r.alternatives.length > 0 && <Card title="Alternativa varukoder" pad={false}><Table><thead><tr><Th>Varukod</Th><Th>Beskrivning</Th><Th>Gäller</Th><Th right>Tullsats</Th></tr></thead><tbody>{r.alternatives.map((a) => <tr key={a.code}><Td><Code c={a.code} className="font-medium" /></Td><Td>{tariff(a.code)?.text}</Td><Td className="text-ink-2">{a.when}</Td><Td right className="whitespace-nowrap">{duty(tariff(a.code)?.duty)}</Td></tr>)}</tbody></Table></Card>}
+        {c.erp && <ErpPanel />}
+        <Why />
       </div>
       {modal === 'manual' && <ManualModal onClose={() => setModal(null)} initial={final} />}
       {modal === 'more' && <MoreModal onClose={() => setModal(null)} p={p} />}
       <ConfirmModal open={modal === 'approve'} onClose={() => setModal(null)} title="Godkänn klassificeringen internt" confirm="Godkänn internt" check={s.settings.rules.humanReview ? 'Jag har granskat koden och ansvarar för beslutet' : undefined} text={<p>{c.name} får koden <span className="tnum font-medium text-ink">{code(final)}</span>. Registret uppdateras och beslutet loggas.</p>} onConfirm={s.approveClassification} />
     </div>
+  )
+}
+const ORIGINS: { id: Origin; title: string; icon: LucideIcon; empty: string }[] = [
+  { id: 'bild', title: 'Från bilden', icon: ImageUp, empty: 'Inget är hämtat från en bild.' },
+  { id: 'register', title: 'Från produktregistret', icon: Database, empty: 'Produkten fanns inte i registret före analysen.' },
+  { id: 'användare', title: 'Kompletterat av användaren', icon: UserRoundCheck, empty: 'Användaren har inte kompletterat något.' },
+  { id: 'underlag', title: 'Från övrigt underlag', icon: FileText, empty: '' },
+]
+/** Förklaringen byggs av engine/explain.ts. Komponenten lägger inte till några egna påståenden. */
+function Why() {
+  const s = useStore(), c = s.classify, r = c.result!, p = profileFor(c.profileId!)
+  const [open, setOpen] = useState(true)
+  const product = s.product(c.productId)
+  const x = useMemo(() => explain({ profile: p, answers: c.answers, detected: c.detected, assumed: c.assumed, imageKnown: !!p.image && c.image === p.image, ownImage: !!c.image && c.image !== p.image, product: product && product.source !== 'AI-klassificering' ? product : null, ctx: c.ctx, result: r, override: c.override }), [p, c.answers, c.detected, c.assumed, c.image, product, c.ctx, r, c.override])
+  const H = ({ n, children, sub }: { n: number; children: ReactNode; sub?: string }) => <div className="mb-2.5 flex items-baseline gap-2.5"><span className="tnum flex size-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full bg-navy-900 text-[11px] font-semibold text-white">{n}</span><div><h3 className="font-semibold">{children}</h3>{sub && <p className="text-[13px] text-ink-3">{sub}</p>}</div></div>
+  const groups = ORIGINS.map((o) => ({ ...o, rows: x.properties.filter((q) => q.origin === o.id) })).filter((g) => g.rows.length || g.empty)
+  const general = [...x.general, ...r.notes.filter((n) => !x.missing.includes(n))]
+  return (
+    <div data-testid="forklaring" className="scroll-mt-5"><Card pad={false}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3.5 text-left"><span className="text-[15px] font-semibold">Varför föreslås denna varukod?</span>{(c.override?.code ?? r.taric ?? r.code) && <span className="tnum rounded bg-canvas px-1.5 py-0.5 text-[13px] font-medium ring-1 ring-line">{code(c.override?.code ?? r.taric ?? r.code)}</span>}<Badge tone="warn">Simulerad analys</Badge><ChevronDown size={18} className={cls('ml-auto text-ink-3 transition-transform', open && 'rotate-180')} aria-hidden /></button>
+      {open && <div className="divide-y divide-line border-t border-line">
+        <section className="px-5 py-4" aria-label="Identifierade produktegenskaper"><H n={1} sub="Varje uppgift visas med var den kommer ifrån.">Identifierade produktegenskaper</H>
+          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{groups.map((g) => <div key={g.id} data-origin={g.id} className="rounded-lg border border-line"><p className="flex items-center gap-2 border-b border-line-2 bg-canvas/60 px-3 py-2 text-[13px] font-medium"><g.icon size={15} className="text-cobalt-700" aria-hidden />{g.title}<span className="tnum ml-auto text-ink-3">{g.rows.length}</span></p>
+            {g.rows.length ? <dl className="divide-y divide-line-2">{g.rows.map((q, i) => <div key={i} className="flex justify-between gap-3 px-3 py-1.5 text-[13px]"><dt className="text-ink-2">{q.label}</dt><dd className="text-right font-medium">{q.value}</dd></div>)}</dl> : <p className="px-3 py-2.5 text-[13px] text-ink-3">{g.id === 'bild' && c.image ? 'Demon tolkar inte egna bilder. Produkttypen valdes av användaren.' : g.empty}</p>}
+            {g.id === 'bild' && g.rows.length > 0 && <p className="border-t border-line-2 px-3 py-1.5 text-xs text-ink-3">Exempelbild. Egenskaperna är inlagda i förväg och inte tolkade av en bildmodell.</p>}</div>)}</div></section>
+        <section className="px-5 py-4" aria-label="Steg för steg genom tulltaxan"><H n={2} sub="Från kapitel till fullständigt nummer. Lydelserna är förkortade.">Steg för steg genom tulltaxan</H>
+          {x.levels.length ? <ol>{x.levels.map((l, i) => <li key={l.name} className="relative flex gap-3.5 pb-4 last:pb-0">{i < x.levels.length - 1 && <span className="absolute top-6 bottom-0 left-[9px] w-px bg-line" aria-hidden />}<span className={cls('relative mt-0.5 flex size-[19px] shrink-0 items-center justify-center rounded-full border-2', l.code ? 'border-cobalt-600 bg-cobalt-600 text-white' : 'border-line bg-white')} aria-hidden>{l.code && <Check size={11} strokeWidth={3} />}</span>
+            <div className="min-w-0 flex-1"><p className="flex flex-wrap items-baseline gap-x-2.5"><span className="text-xs text-ink-3">{l.name}, {l.digits} siffror</span><span className="tnum font-semibold">{levelCode(l) ?? 'Inte fastställt'}</span></p>{l.text ? <p className="text-ink-2">{l.text}</p> : l.code && l.name !== 'HS-undernummer' && l.name !== 'TARIC-nummer' && <p className="text-[13px] text-ink-3">Lydelsen ingår inte i demoutdraget.</p>}{l.pending && <p className="text-[13px] text-warn">{l.pending}</p>}
+              {l.why.length > 0 && <ul className="mt-1 space-y-0.5 text-[13px]">{l.why.map((w) => <li key={w} className="flex gap-2"><span className="mt-[7px] size-1 shrink-0 rounded-full bg-ink-3" aria-hidden />{w}</li>)}</ul>}</div></li>)}</ol> : <p className="text-ink-2">Ingen kod kunde föreslås, så det finns ingen väg att visa.</p>}
+          {general.length > 0 && <div className="mt-3 rounded-lg bg-canvas px-3 py-2.5 text-[13px] text-ink-2"><p className="font-medium text-ink">Gäller hela bedömningen</p><ul className="mt-1 space-y-1">{general.map((g) => <li key={g}>{g}</li>)}</ul></div>}</section>
+        {s.settings.ai.showAlternatives && <section className="px-5 py-4" aria-label="Alternativa varukoder"><H n={3} sub="Koder som ligger nära och varför de inte föreslås.">Alternativ som valts bort</H>
+          {x.rejected.length ? <ul className="divide-y divide-line-2 rounded-lg border border-line">{x.rejected.map((a) => <li key={a.code} className="grid gap-x-4 gap-y-0.5 px-3 py-2.5 sm:grid-cols-[110px_1fr]"><Code c={a.code} className="font-semibold" /><div className="min-w-0"><p>{a.text ?? 'Lydelsen ingår inte i demoutdraget.'}</p><p className="text-[13px] text-ink-2">{a.why}</p></div></li>)}</ul> : <p className="text-[13px] text-ink-2">Regelträdet har inga närliggande alternativ för den här produkttypen.</p>}</section>}
+        <section className="px-5 py-4" aria-label="Information som saknas"><H n={s.settings.ai.showAlternatives ? 4 : 3} sub="Det här behöver en människa kontrollera eller komplettera.">Det här saknas fortfarande</H>
+          <ul className="space-y-1.5">{x.missing.map((m) => <li key={m} className="flex gap-2.5"><CircleHelp size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />{m}</li>)}</ul></section>
+        <section className="px-5 py-4" aria-label="Källor"><H n={s.settings.ai.showAlternatives ? 5 : 4} sub="Offentliga källor att kontrollera förslaget mot. Demon har inte hämtat något från dem.">Källhänvisningar</H>
+          <ul className="space-y-1">{x.sources.map((q) => <li key={q.label}>{q.url ? <a href={q.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cobalt-700 hover:underline">{q.label}<ExternalLink size={13} aria-hidden /></a> : q.label}</li>)}</ul></section>
+      </div>}
+    </Card></div>
+  )
+}
+/** Öppnas när en klassificering godkänns. Vänster sida är det affärssystemet har, höger sida det ClearPort skriver tillbaka. */
+function ErpPanel() {
+  const s = useStore(), c = s.classify, e = c.erp!, p = s.product(c.productId)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [])
+  if (!p) return null
+  const rows: [string, string, string][] = [
+    ['Artikelnummer', e.before.sku, p.sku], ['Benämning', e.before.name, p.name], ['Varukod', e.before.code ? code(e.before.code) : 'Saknas', code(p.code)],
+    ['Indikativ tullsats', e.before.code ? duty(e.before.duty) : 'Saknas', duty(p.duty)], ['Material', e.before.material ?? 'Saknas', p.material ?? 'Saknas'], ['Ursprungsland', e.before.origin ? country(e.before.origin) : 'Saknas', country(p.origin)],
+    ['Klassificering granskad', e.before.checked ? date(e.before.checked) : 'Inte granskad', `${date(p.lastChecked)}, ${s.userName()}`],
+  ]
+  const changed = rows.filter(([, a, b]) => a !== b).length, done = e.phase === 'done', cur = e.phase === 'current'
+  const Col = ({ title, sub, side }: { title: string; sub: string; side: 1 | 2 }) => <div className="min-w-0 flex-1 overflow-hidden rounded-lg border border-line" data-testid={side === 1 ? 'erp-fore' : 'erp-efter'}><div className="border-b border-line bg-canvas/60 px-3.5 py-2"><p className="font-medium">{title}</p><p className="text-xs text-ink-3">{sub}</p></div>
+    <dl className="divide-y divide-line-2">{rows.map((r) => { const diff = r[1] !== r[2]; return <div key={r[0]} data-changed={diff && side === 2 ? '' : undefined} className={cls('flex min-h-[52px] flex-col justify-center px-3.5 py-1.5', diff && side === 2 && 'bg-cobalt-50')}><dt className="text-xs text-ink-3">{r[0]}{diff && side === 2 && <span className="ml-2 font-medium text-cobalt-700">Ändrad</span>}</dt><dd className={cls('tnum truncate', diff && side === 2 && 'font-medium', diff && side === 1 && r[side] === 'Saknas' && 'text-ink-3')} title={r[side]}>{r[side]}</dd></div> })}</dl></div>
+  return (
+    <div ref={box} className="scroll-mt-4"><Card className="animate-rise" title="Uppdatering till Microsoft Dynamics 365" sub={cur ? 'Affärssystemet har redan den här varukoden.' : `${changed} ${changed === 1 ? 'fält ändras' : 'fält ändras'} när den godkända klassificeringen skrivs tillbaka.`} action={<Badge tone="warn">Simulerad integration</Badge>}>
+      <div className="flex flex-col gap-3 md:flex-row"><Col side={1} title="I affärssystemet" sub="Artikeln före uppdateringen" /><Col side={2} title="I ClearPort" sub="Kompletterad och godkänd internt" /></div>
+      {(e.phase === 'running' || done) && <ol className="mt-4 grid gap-x-5 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3 min-[1700px]:grid-cols-5" aria-live="polite" data-testid="erp-steg">{ERP_SYNC_STEPS.map((x, i) => { const ok = done || i < e.step; return <li key={x} className={cls('flex items-center gap-2 text-[13px]', !ok && i > e.step && 'text-ink-3', i === e.step && !done && 'font-medium')}>{ok ? <CircleCheck size={16} className="shrink-0 text-ok" aria-label="Klart" /> : i === e.step ? <LoaderCircle size={16} className="shrink-0 animate-spin text-cobalt-600" aria-label="Pågår" /> : <span className="size-4 shrink-0 rounded-full border border-line" aria-hidden />}{x}</li> })}</ol>}
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        {done || cur ? <><p className="flex items-center gap-2 font-medium text-ok"><CircleCheck size={18} aria-hidden />{done ? 'Synkronisering genomförd' : 'Redan synkroniserad'}</p><p className="text-[13px] text-ink-2">{done ? 'Produktregistret är uppdaterat och händelsen finns i historiken. Ingen data har lämnat webbläsaren.' : 'Ingen ny registrering görs.'}</p><Link to={`/produkter?produkt=${p.id}`} className="ml-auto font-medium text-cobalt-700 hover:underline">Öppna produkten i registret</Link></>
+          : <><Button variant="accent" icon={e.phase === 'running' ? undefined : UploadCloud} disabled={e.phase === 'running'} onClick={() => void s.syncClassification()}>{e.phase === 'running' && <LoaderCircle size={16} className="animate-spin" aria-hidden />}{e.phase === 'running' ? 'Synkroniserar' : 'Synkronisera med Dynamics 365'}</Button><p className="text-[13px] text-ink-3">Anslutningen är simulerad och fungerar utan internet.</p></>}
+      </div>
+    </Card></div>
   )
 }
 function ManualModal({ onClose, initial }: { onClose: () => void; initial: string | null }) {

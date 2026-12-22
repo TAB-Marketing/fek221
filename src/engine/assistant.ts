@@ -43,7 +43,7 @@ export function answer(q: string, c: AssistantContext, st: State): Answer {
   if (/tid|timmar|spara/.test(t) && /spar|tid/.test(t)) {
     const m = c.days.filter((d) => d.date.slice(0, 7) === DEMO_TODAY.slice(0, 7)), y = c.days.reduce((a, d) => a + savedHours(d), 0)
     const live = savedHours(st.live)
-    return { text: `Beräknad besparing är ${num(m.reduce((a, d) => a + savedHours(d), 0) + live)} timmar hittills i december och ${num(y + live)} timmar de senaste tolv månaderna.`, list: [`Antagande: ${TIME_MODEL.perDocument} minuter per granskat dokument och ${TIME_MODEL.perClassification} minuter per klassificering.`, 'Siffran är en simulering. Mät den verkliga tiden i en pilot innan den används i ett beslut.'], links: [{ label: 'Räkna i ROI-kalkylatorn', to: '/analys?flik=roi' }], flag: 'info' }
+    return { text: `Beräknad besparing är ${num(m.reduce((a, d) => a + savedHours(d), 0) + live)} timmar hittills i december och ${num(y + live)} timmar de senaste tolv månaderna.`, list: [`Antagande: ${TIME_MODEL.before} minuter per försändelse i dag och ${TIME_MODEL.after} minuter med ClearPort.`, 'Siffran är en simulering. Mät den verkliga tiden i en pilot innan den används i ett beslut.'], links: [{ label: 'Räkna i ROI-kalkylatorn', to: '/analys?flik=roi' }], flag: 'info' }
   }
   if (/hur många fel|antal fel|fel.*(månad|identifierat)/.test(t)) {
     const n = c.days.filter((d) => d.date.slice(0, 7) === DEMO_TODAY.slice(0, 7)).reduce((a, d) => a + d.errors, 0) + st.live.errors

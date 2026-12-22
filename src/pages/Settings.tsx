@@ -1,3 +1,4 @@
+import { PLANS } from '@/engine/roi'
 import { Check, UserPlus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -8,7 +9,7 @@ import { RATES, type Currency } from '@/lib/format'
 import { Avatar } from '@/layout/Shell'
 import { useStore } from '@/store/store'
 import { Badge, Button, Card, Checkbox, Field, Input, Modal, Notice, Page, Select, Switch, Table, Td, Th } from '@/ui'
-import { cls, money } from '@/lib/format'
+import { cls, money, num } from '@/lib/format'
 
 const TABS = [['foretag', 'Företagsinformation'], ['anvandare', 'Användare'], ['roller', 'Roller och behörigheter'], ['notiser', 'Notifikationer'], ['regler', 'Automatiseringsregler'], ['ai', 'AI-inställningar'], ['sprak', 'Språk och valuta'], ['kallor', 'Datakällor'], ['abonnemang', 'Abonnemang']] as const
 type T = (typeof TABS)[number][0]
@@ -65,8 +66,9 @@ function Sources() {
   const s = useStore(), L: [string, string, string, string][] = [['kn', 'Kombinerade nomenklaturen 2026', 'Lokalt demoutdrag med de koder som registret använder', 'Används'], ['taric', 'TARIC', 'Endast de koder där de två sista siffrorna är kända', 'Används'], ['a2m', 'Access2Markets', 'Exportvillkor utanför EU', 'Kräver konfigurering'], ['sanktioner', 'Sanktionslistor', 'Påhittat utfall i demon', 'Simulerad']]
   return <Card title="Datakällor" pad={false}><Table><thead><tr><Th>Källa</Th><Th>Innehåll i demon</Th><Th>Status</Th></tr></thead><tbody>{L.map(([k, n, d, st]) => <tr key={k}><Td className="font-medium">{n}</Td><Td className="text-ink-2">{d}</Td><Td><Badge tone={st === 'Används' ? 'ok' : 'neutral'}>{st}</Badge></Td></tr>)}</tbody></Table><div className="border-t border-line p-5"><Notice tone="warn">Tullsatserna är indikativa och ska kontrolleras i Tulltaxan. KN 2027 börjar gälla 1 januari 2027 och ingår inte.</Notice><p className="mt-3"><Link to="/integrationer" className="font-medium text-cobalt-700 hover:underline">Se vad en riktig anslutning kräver</Link></p><p className="sr-only">{Object.values(s.settings.sources).filter(Boolean).length} källor aktiva</p></div></Card>
 }
-const planLabels = { Bas: 'Starter', Tillväxt: 'Business', Företag: 'Enterprise' }
+const planName = (id: S['plan']) => PLANS.find((p) => p.id === id)!.name
 function Plan() {
-  const s = useStore(), P: [S['plan'], string, string[]][] = [['Bas', '995 kr per månad', ['2 000 produkter', '40 försändelser per månad', 'Klassificering och dokumentgranskning']], ['Tillväxt', '2 995 kr per månad', ['20 000 produkter', '200 försändelser per månad', 'ERP-integration och regelbevakning']], ['Företag', '9 995 kr per månad', ['Obegränsat antal produkter', 'Egna regler och roller', 'Avtalad servicenivå']]]
-  return <Card title="Abonnemang" sub="Priserna är antaganden för affärsidén"><ul className="divide-y divide-line-2">{P.map(([n, p, f]) => { const cur = s.settings.plan === n; return <li key={n} className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0"><div><p className="flex items-center gap-2 font-semibold">{planLabels[n]}{cur && <Badge tone="info">Nuvarande</Badge>}</p><p className="tnum text-ink-2">{p}</p><ul className="mt-2 space-y-1 text-[13px] text-ink-2">{f.map((x) => <li key={x} className="flex items-center gap-2"><Check size={14} className="text-ok" aria-hidden />{x}</li>)}</ul></div>{!cur && <Button size="sm" onClick={() => { if (s.can('inställningar')) s.toast(`Abonnemanget är ändrat till ${planLabels[n]} (simulerat).`); s.updateSettings((x) => ({ ...x, plan: n }), 'Abonnemang', planLabels[s.settings.plan], planLabels[n]) }}>Byt till {planLabels[n]}</Button>}</li> })}</ul></Card>
+  const s = useStore()
+  return <Card title="Abonnemang" sub="Priserna är illustrativa antaganden för affärsidén. Kalkylens grundfall räknar med Business."><ul className="divide-y divide-line-2">{PLANS.map((p) => { const cur = s.settings.plan === p.id; return <li key={p.id} className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0"><div><p className="flex items-center gap-2 font-semibold">{p.name}{cur && <Badge tone="info">Nuvarande</Badge>}</p><p className="tnum text-ink-2">{num(p.fee)} kr per månad</p><ul className="mt-2 space-y-1 text-[13px] text-ink-2">{p.features.map((x) => <li key={x} className="flex items-center gap-2"><Check size={14} className="text-ok" aria-hidden />{x}</li>)}</ul></div>{!cur && <Button size="sm" onClick={() => { if (s.can('inställningar')) s.toast(`Abonnemanget är ändrat till ${p.name} (simulerat).`); s.updateSettings((x) => ({ ...x, plan: p.id }), 'Abonnemang', planName(s.settings.plan), p.name) }}>Byt till {p.name}</Button>}</li> })}</ul></Card>
 }
+

@@ -31,7 +31,7 @@ export type Role = 'Administratör' | 'Logistikansvarig' | 'Tullspecialist' | 'E
 export type Permission = 'klassificera' | 'godkänna' | 'dokument' | 'försändelser' | 'integrationer' | 'inställningar' | 'uppgifter'
 
 export type ShipmentStatus =
-  | 'Utkast' | 'Väntar på dokument' | 'Pågående granskning' | 'Kräver åtgärd' | 'Klar för internt godkännande' | 'Godkänd internt' | 'Under transport' | 'Levererad'
+  | 'Utkast' | 'Väntar på dokument' | 'Pågående granskning' | 'Kräver åtgärd' | 'Klar för intern granskning' | 'Godkänd internt' | 'Under transport' | 'Levererad'
 export type Mode = 'Sjöfrakt' | 'Flygfrakt' | 'Vägtransport' | 'Järnväg'
 export type Risk = 'Låg' | 'Medel' | 'Hög'
 
@@ -84,6 +84,13 @@ export interface Check {
   note?: string
 }
 
+/** En avvikelse som har identifierats under granskningen av en försändelse, med värdena före och efter rättning. */
+export interface Baseline {
+  id: string; title: string; severity: Finding['severity']; label: string
+  before: { source: string; value: string; deviates: boolean; type?: DocType; field?: FieldKey }[]
+  registry?: string
+  after?: { source: string; value: string }[]
+}
 export interface ReviewRun { at: string; user: string; checks: number; passed: number; findings: number; label: string }
 export interface Shipment {
   id: string

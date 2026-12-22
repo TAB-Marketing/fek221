@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { SCENARIOS, QUICK } from '@/demo/scenarios'
+import { classify, profile } from '@/engine/classify'
+import { DEMO_SHIPMENT } from '@/engine/documents'
+import { explain } from '@/engine/explain'
+import { PLANS, ROI_DEFAULT, roi } from '@/engine/roi'
+import { TIME_MODEL } from '@/data/analytics'
+import { ERP_SYNC_STEPS, useStore } from '@/store/store'
+
+const s = () => useStore.getState()
+const chair = profile('kontorsstol')!
+const ctx = { direction: 'Import' as const, origin: 'CN', from: 'CN', to: 'SE', category: 'Kontorsmöbler', material: 'Stål och textil', usage: 'Kontor' }
+
+describe('förklarbar klassificering', () => {
+  const answers = chair.preset, result = classify(chair, answers, ctx)
+  const base = { profile: chair, answers, detected: ['frame'], assumed: [], imageKnown: true, ownImage: false, ctx, result }
+  it('visar var varje egenskap kommer ifrån', () => {
+    const x = explain({ ...base, product: s().product('P00001') })
+    expect(x.properties.filter((p) => p.origin === 'bild')).toHaveLength(chair.hotspots.length)
+    expect(x.properties.find((p) => p.label === 'Artikelnummer')).toMatchObject({ value: 'KS-4120', origin: 'register' })
+    expect(x.properties.filter((p) => p.origin === 'användare')).toHaveLength(4)
+    expect(x.properties.find((p) => p.value === 'Metall')?.origin).toBe('register')
+  })
+  it('går steg för steg från kapitel till TARIC', () => {
+    const x = explain(base)
+    expect(x.levels.map((l) => l.code)).toEqual(['94', '9401', '940139', '94013900', '9401390000'])
+    expect(x.levels[1].why.join(' ')).toContain('rubrik 9401')
+    expect(x.levels[2].why).toHaveLength(2)
+  })
+  it('förklarar varför alternativen valts bort', () => {
+    const x = explain(base)
+    expect(x.rejected.map((r) => r.code)).toEqual(['94013100', '94017100'])
+    expect(x.rejected[0].why).toContain('om stommen är av trä')
+  })
+  it('redovisar det som saknas i stället för att fylla i', () => {
+    const own = explain({ ...base, imageKnown: false, ownImage: true, assumed: ['padded'] })
+    expect(own.properties.some((p) => p.origin === 'bild')).toBe(false)
+    expect(own.missing.join(' ')).toContain('Bilden är inte tolkad')
+    expect(own.missing.join(' ')).toContain('Analysen antog svaret')
+    expect(own.missing.at(-1)).toContain('bindande klassificeringsbesked')
+  })
+  it('hittar inte på källor', () => {
+    const x = explain(base)
+    expect(x.sources).toEqual(result.sources)
+    expect(x.sources.every((q) => /tullverket\.se|europa\.eu/.test(q.url ?? ''))).toBe(true)
+  })
+})
+
+describe('ekonomiska antaganden', () => {
+  it('följer grundfallet exakt', () => {
+    expect(ROI_DEFAULT).toEqual({ shipments: 200, minutes: 15, minutesAfter: 5, hourly: 400, errorRate: 0, errorCost: 0, errorReduction: 0, fee: 2995, setup: 0 })
+    const r = roi(ROI_DEFAULT)
+    expect(Math.round(r.net)).toBe(10_338)
+    expect(Math.round(r.year)).toBe(124_060)
+    expect(r.errors).toBe(0)
+  })
+  it('har samma priser och tider i hela appen', () => {
+    expect(PLANS.map((p) => [p.name, p.fee])).toEqual([['Starter', 995], ['Business', 2995], ['Enterprise', 9995]])
+    expect(PLANS.find((p) => p.id === s().settings.plan)?.fee).toBe(ROI_DEFAULT.fee)
+    expect(s().roi).toEqual(ROI_DEFAULT)
+    expect(TIME_MODEL).toEqual({ before: 15, after: 5 })
+    expect(QUICK.steps.at(-1)!.say).toContain('10 338 kr')
+  })
+})
+
+describe('snabbpresentationen', () => {
+  beforeEach(() => { useStore.setState({ demo: { open: false, scenario: null, step: 0, startedAt: 0, busy: false }, toasts: [] }) })
+  it('har tolv steg och behåller de fem scenarierna', () => {
+    expect(QUICK.steps).toHaveLength(12)
+    expect(SCENARIOS.map((x) => x.id)).toEqual([1, 2, 3, 4, 5])
+  })
+  it('går från saknad varukod till noll avvikelser utan dubbla registreringar', async () => {
+    const before = s().counts
+    s().prepareScenario(0)
+    expect(s().product('P00001')).toMatchObject({ code: null, status: 'Saknar varukod' })
+    expect(s().counts.missing).toBe(before.missing + 1)
+    for (const step of QUICK.steps.slice(0, 6)) await step.run?.()
+    expect(s().product('P00001')).toMatchObject({ code: '9401390000', status: 'Verifierad', erpSynced: false })
+    expect(s().classify.erp).toMatchObject({ phase: 'review', before: { code: null, sku: 'KS-4120' } })
+
+    const synced = () => s().audit.filter((a) => a.action.startsWith('Varukoder synkroniserade')).length
+    const history = () => s().integrations.find((i) => i.id === 'd365')!.history.length
+    const a0 = synced(), h0 = history()
+    await QUICK.steps[6].run?.()
+    expect(s().classify.erp).toMatchObject({ phase: 'done', step: ERP_SYNC_STEPS.length - 1 })
+    expect(s().product('P00001')!.erpSynced).toBe(true)
+    await s().syncClassification()
+    expect(s().syncProducts(['P00001'])).toBe(false)
+    expect([synced() - a0, history() - h0]).toEqual([1, 1])
+    expect(s().counts).toEqual(before)
+
+    await QUICK.steps[7].run?.()
+    expect(s().shipment(DEMO_SHIPMENT)!.findings).toHaveLength(5)
+    expect(s().baselines[DEMO_SHIPMENT]).toHaveLength(5)
+    await QUICK.steps[9].run?.()
+    const ship = s().shipment(DEMO_SHIPMENT)!, base = s().baselines[DEMO_SHIPMENT]
+    expect(ship.findings).toHaveLength(0)
+    expect(ship.status).toBe('Klar för intern granskning')
+    expect(base).toHaveLength(5)
+    const weight = base.find((b) => b.id === 'NETTOVIKT')!
+    const plain = (v?: string) => v?.replace(/\s/g, ' ')
+    expect(plain(weight.before.find((x) => x.deviates)?.value)).toBe('6 450 kg')
+    expect(weight.after?.map((x) => plain(x.value))).toEqual(['6 200 kg', '6 200 kg'])
+    expect(s().audit.some((a) => /myndighet.*godkän/i.test(`${a.action} ${a.after ?? ''}`))).toBe(false)
+  }, 30_000)
+  it('lägger tillbaka stolen om presentationen avbryts', () => {
+    const before = s().counts
+    s().prepareScenario(0)
+    s().leaveScenario(0)
+    expect(s().counts).toEqual(before)
+  })
+  it('visar inga aviseringar under en presentation, utom stopp', () => {
+    useStore.setState({ demo: { open: false, scenario: 0, step: 1, startedAt: 1, busy: false } })
+    s().toast('Klart'); s().toast('Stopp', 'fel')
+    expect(s().toasts.map((t) => t.kind)).toEqual(['fel'])
+  })
+})

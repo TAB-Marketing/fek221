@@ -4,7 +4,8 @@ import { SCENARIO_REG } from '@/data/regulations'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { useStore } from '@/store/store'
 
-export interface Step { title: string; say: string; route?: string; run?: () => void | Promise<void> }
+/** `run` körs en gång. `show` ställer bara in vyn och används när presentatören bläddrar tillbaka till ett steg som redan är kört. */
+export interface Step { title: string; say: string; route?: string; run?: () => void | Promise<void>; show?: () => void }
 export interface Scenario { id: number; title: string; text: string; seconds: number; steps: Step[] }
 const s = () => useStore.getState()
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -31,7 +32,7 @@ export const SCENARIOS: Scenario[] = [
       { title: 'Öppna ett fel', say: 'Packlistan säger 6 450 kg, fakturan 6 200. Styckvikten i registret visar vilken som troligen är fel.', run: () => s().setReview({ selected: 'NETTOVIKT' }) },
       { title: 'Läs in korrigerad version', say: 'Leverantören skickar rättade dokument. Originalen sparas oförändrade.', run: () => { s().setReview({ selected: null }); s().loadCorrected() } },
       { title: 'Granska igen', say: 'Samma kontroller körs om från början.', run: () => s().runReview() },
-      { title: 'Visa försändelsen', say: 'Försändelsen är klar för internt godkännande. Det är inte samma sak som ett myndighetsbeslut.', route: `/forsandelser/${DEMO_SHIPMENT}` },
+      { title: 'Visa försändelsen', say: 'Försändelsen är klar för intern granskning. Det är inte samma sak som ett myndighetsbeslut.', route: `/forsandelser/${DEMO_SHIPMENT}` },
     ],
   },
   {
@@ -55,13 +56,39 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 5, title: 'Ekonomisk nytta', text: 'Räkna på besparingen med företagets egna siffror.', seconds: 45,
     steps: [
-      { title: 'Öppna ROI-kalkylatorn', say: '200 försändelser per månad. Tio minuter frigörs per kontroll, värderade till 400 kr per timme.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
+      { title: 'Öppna ROI-kalkylatorn', say: '200 försändelser per månad. Kontrollen går från 15 till 5 minuter, värderat till 400 kr per timme.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
       { title: 'Öka volymen', say: 'Vad händer om volymen växer till 220 försändelser i månaden?', run: () => glide('shipments', 220) },
-      { title: 'Pröva ett försiktigt fall', say: 'Vad händer om kontrolltiden bara minskar med 25 %? Jämför tidsvärdet med licensen.', run: async () => { await Promise.all([glide('timeSaving', 25), glide('errorReduction', 25)]) } },
-      { title: 'Tillbaka till grundfallet', say: 'Kalkylen är ett underlag för diskussion. Antagandena behöver prövas i en pilot.', run: async () => { await Promise.all([glide('shipments', ROI_DEFAULT.shipments), glide('timeSaving', ROI_DEFAULT.timeSaving), glide('errorReduction', ROI_DEFAULT.errorReduction)]) } },
+      { title: 'Pröva ett försiktigt fall', say: 'Vad händer om kontrollen tar 10 minuter i stället för 5? Jämför tidsvärdet med licensen.', run: () => glide('minutesAfter', 10) },
+      { title: 'Tillbaka till grundfallet', say: 'Kalkylen bygger på illustrativa antaganden. De behöver prövas i en pilot.', run: async () => { await Promise.all([glide('shipments', ROI_DEFAULT.shipments), glide('minutesAfter', ROI_DEFAULT.minutesAfter)]) } },
     ],
   },
 ]
+const QUICK_PRODUCT = 'P00001'
+const into = (testid: string, block: ScrollLogicalPosition = 'start') => typeof document !== 'undefined' && setTimeout(() => document.querySelector(`[data-testid="${testid}"]`)?.scrollIntoView({ block, behavior: 'smooth' }), 120)
+const phase = (p: 'questions' | 'result') => () => { if (s().classify.profileId) s().setClassify({ phase: s().classify.result || p === 'questions' ? p : 'questions' }) }
+/**
+ * Ett sammanhängande kundfall på ungefär 90 sekunder. Samma artikel följer med hela vägen:
+ * den saknar varukod, klassificeras, synkas till affärssystemet och finns sedan i försändelsens dokument.
+ */
+export const QUICK: Scenario = {
+  id: 0, title: 'Snabbpresentation', text: 'Från saknad varukod till granskade dokument och ekonomisk nytta, i ett kundfall.', seconds: 90,
+  steps: [
+    { title: 'Kunden importerar kontorsstolar', say: 'Nordic Trade AB i Göteborg tar hem 500 kontorsstolar från Shanghai. Företaget och försändelsen är påhittade.', route: `/forsandelser/${DEMO_SHIPMENT}` },
+    { title: 'Stolen saknar varukod', say: 'Artikeln KS-4120 finns i affärssystemet men saknar varukod. Utan kod kan importen inte deklareras.', route: '/produkter?status=Saknar varukod' },
+    { title: 'Produktbilden analyseras', say: 'Användaren utgår från en bild av stolen. Exempelbildens egenskaper är inlagda i förväg.', route: '/klassificering', show: phase('questions'),
+      run: () => { const p = s().product(QUICK_PRODUCT)!, o = p.origin ?? 'CN'; s().resetClassify('image'); s().chooseProfile(chair.id, { method: 'image', productId: p.id, name: p.name, image: chair.image, sourceName: `${p.sku}.jpg`, sourceText: '', ctx: { direction: 'Import', origin: o, from: o, to: 'SE', category: p.category, material: p.material ?? '', usage: p.usage } }) } },
+    { title: 'ClearPort ställer följdfrågor', say: 'Frågorna gäller det som en bild inte kan visa. Svaren avgör vilken kod som föreslås.', route: '/klassificering', show: phase('questions'), run: async () => { for (const [k, v] of Object.entries(chair.preset)) { if (s().classify.answers[k]) continue; s().setClassify({ answers: { ...s().classify.answers, [k]: v } }); await wait(240) } } },
+    { title: 'En varukod föreslås med motivering', say: 'Förslaget visar vägen genom tulltaxan, bortvalda alternativ och det som fortfarande saknas. Analysen är simulerad.', route: '/klassificering', show: phase('result'), run: async () => { await s().runClassify(); into('forklaring') } },
+    { title: 'Förslaget godkänns internt', say: 'En människa fattar beslutet. Vyn visar vad som ändras i affärssystemet.', route: '/klassificering', show: phase('result'), run: () => s().approveClassification() },
+    { title: 'Affärssystemet uppdateras', say: 'Den godkända koden skrivs tillbaka till Dynamics 365. Anslutningen är simulerad och fungerar utan internet.', route: '/klassificering', show: phase('result'), run: () => s().syncClassification() },
+    { title: 'Transportdokumenten granskas', say: 'Faktura, packlista, konossement och produktblad jämförs med varandra och med produktregistret.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, run: async () => { s().loadDemoDocs(); await wait(900); await s().runReview() } },
+    { title: 'Fem avvikelser identifieras', say: 'Packlistan anger 6 450 kg. Fakturan och produktregistret anger 6 200 kg. Uppgiften markeras i alla berörda dokument.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => { if (s().findingsOf(DEMO_SHIPMENT).some((f) => f.id === 'NETTOVIKT')) { s().setReview({ selected: 'NETTOVIKT' }); into('jamforelse', 'center') } }, run: () => { s().setReview({ selected: 'NETTOVIKT' }); into('jamforelse', 'center') } },
+    { title: 'Avvikelserna hanteras', say: 'Leverantören skickar rättade dokument. Originalen sparas och samma kontroller körs om från början.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, run: async () => { s().setReview({ selected: null }); s().loadCorrected(); await wait(700); await s().runReview(true) } },
+    { title: 'Noll kvarvarande avvikelser', say: 'Resultatet visar värdena före och efter. Försändelsen är klar för intern granskning. Ingen myndighet har godkänt något.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => { into('resultat') }, run: () => { s().setReview({ selected: null }); into('resultat') } },
+    { title: 'Den ekonomiska nyttan', say: '200 försändelser i månaden och 10 minuter sparade per kontroll ger 10 338 kr per månad efter licens. Antagandena är illustrativa.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
+  ],
+}
+export const ALL_SCENARIOS: Scenario[] = [QUICK, ...SCENARIOS]
 async function glide(key: keyof RoiInput, to: number) {
   const from = s().roi[key]
   for (let i = 1; i <= 16; i++) { s().setRoi({ [key]: i === 16 ? to : Math.round(from + ((to - from) * i) / 16) }); await wait(45) }

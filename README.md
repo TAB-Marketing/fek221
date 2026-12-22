@@ -21,7 +21,11 @@ Kontroller: `npm test`, `npm run lint` och `npm run typecheck`.
 
 ## Presentera
 
-Klicka på **Demoläge** i sidhuvudet. Fem scenarier guidar genom appen:
+**Starta snabbpresentation** på dashboarden kör ett sammanhängande kundfall i tolv steg på ungefär 90 sekunder:
+en kontorsstol saknar varukod, klassificeras från en bild, godkänns internt och skrivs tillbaka till Dynamics 365.
+Därefter granskas försändelsens dokument, fem avvikelser hittas och rättas, och kalkylen visar den ekonomiska nyttan.
+
+**Demoläge** i sidhuvudet innehåller dessutom fem fristående scenarier:
 
 1. AI-klassificering av en kontorsstol
 2. Dokumentationsfel i försändelsen CP-2026-0847
@@ -29,9 +33,33 @@ Klicka på **Demoläge** i sidhuvudet. Fem scenarier guidar genom appen:
 4. Regeländring som berör 12 produkter
 5. Ekonomisk nytta i ROI-kalkylatorn
 
-Högerpil går till nästa steg och Escape avslutar. **Återställ demo** tar tillbaka all data till utgångsläget. Gör det före varje genomgång, eftersom ändringar sparas i webbläsaren.
+| Tangent | Gör |
+|---|---|
+| Högerpil | Nästa steg |
+| Vänsterpil | Föregående steg. Inget körs om och ingen data ändras. |
+| P | Pausar och fortsätter |
+| Escape | Avslutar |
+
+Presentationsfältet ligger under innehållet och täcker ingenting. Under en presentation visas inga aviseringar, bara stopp.
+**Återställ demo** tar tillbaka all data till utgångsläget. Gör det före varje genomgång, eftersom ändringar sparas i webbläsaren.
 
 Datumet i demon är låst till 22 december 2026 så att siffror och förfallodagar alltid stämmer.
+
+## Ekonomiska antaganden
+
+Kalkylens grundfall är illustrativt och inte uppmätt hos någon kund. Värdena finns på ett ställe, `src/engine/roi.ts`.
+
+| Antagande | Värde |
+|---|---|
+| Försändelser per månad | 200 |
+| Kontrolltid i dag | 15 minuter |
+| Kontrolltid med ClearPort | 5 minuter |
+| Personalkostnad | 400 kr per timme |
+| Abonnemang, Business | 2 995 kr per månad |
+| Införandekostnad | 0 kr |
+| Undvikna dokumentfel | Räknas inte in |
+
+Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är Starter 995 kr, Business 2 995 kr och Enterprise 9 995 kr per månad.
 
 ## Vad som är på riktigt
 
@@ -40,9 +68,10 @@ Datumet i demon är låst till 22 december 2026 så att siffror och förfallodag
 | Dokumentjämförelsen | Riktig logik. Samma motor granskar exempeldokumenten och egna PDF:er, och avvikelserna är inte förbestämda. |
 | Läsning av egna PDF:er | Riktig, med PDF.js. Kräver att PDF:en har text. Skannade bilder tolkas inte, utan uppgifterna fylls i för hand. |
 | Klassificeringen | Regelträd för ett begränsat antal produkttyper. Svaren på följdfrågorna styr koden. |
+| Förklaringen till en varukod | Härleds ur underlaget och regelträdet. Visar varifrån varje egenskap kommer, vägen genom tulltaxan, bortvalda alternativ och det som saknas. Lydelserna är förkortade. |
 | Bildigenkänning | Bara exempelbilderna känns igen. För egna bilder väljer användaren produkttyp. |
 | Säkerhetsnivå | Satt för hand per utfall. Inte uppmätt träffsäkerhet. |
-| ERP, frakt och tulldatabaser | Simulerade. |
+| ERP, frakt och tulldatabaser | Simulerade. Synkroniseringen till Dynamics 365 uppdaterar det lokala registret och registreras bara en gång. |
 | Produktbilder | Renderade i 3D med `scripts/produktbilder/render.py`. |
 
 ## Struktur

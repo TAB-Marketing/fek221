@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, FileSearch, FileWarning, PackageX, Play, RefreshCw, ScanSearch, Ship, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, ArrowUpRight, FileSearch, FileWarning, PackageX, Play, RefreshCw, ScanSearch, Ship, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ERROR_TYPES, generateDays, savedHours, TIME_MODEL } from '@/data/analytics'
@@ -7,6 +7,7 @@ import { isActive } from '@/data/shipments'
 import { DEMO_TODAY } from '@/lib/date'
 import { cls, date, monthLabel, num, pct, relative, shortDate } from '@/lib/format'
 import { openFindings } from '@/engine/documents'
+import { useStartScenario } from '@/demo/DemoBar'
 import { inUnit, useStore } from '@/store/store'
 import { Badge, Button, Card, Page, Progress, rowProps, ShipBadge, Table, Td, Th } from '@/ui'
 import { ChartCard } from '@/ui/charts'
@@ -16,7 +17,7 @@ const DAYS = generateDays()
 const PREV = { total: 12_214, verified: 11_530, review: 452, missing: 203, active: 261, errors: 31 }
 
 export function Dashboard() {
-  const s = useStore(), nav = useNavigate()
+  const s = useStore(), nav = useNavigate(), startScenario = useStartScenario()
   const { counts } = s
   const ships = useMemo(() => s.shipments.filter((x) => inUnit(x, s.unit)), [s.shipments, s.unit])
   const active = ships.filter(isActive)
@@ -46,7 +47,7 @@ export function Dashboard() {
     { icon: FileSearch, tone: 'text-cobalt-600', n: incomplete.length, title: `${incomplete.length} försändelser väntar på leverantörsdokument`, sub: 'Komplettera före avgång', to: '/forsandelser?status=Väntar på dokument' },
   ].filter((x) => x.n > 0)
   return (
-    <Page title="Dashboard" sub={`${date(DEMO_TODAY)}${s.unit === 'Alla' ? '' : `, enhet ${s.unit}`}`} actions={<Button icon={Play} onClick={() => useStore.setState({ demo: { ...s.demo, open: true } })}>Starta produktdemo</Button>}>
+    <Page title="Dashboard" sub={`${date(DEMO_TODAY)}${s.unit === 'Alla' ? '' : `, enhet ${s.unit}`}`} actions={<><Button icon={Play} onClick={() => useStore.setState({ demo: { ...s.demo, open: true } })}>Starta produktdemo</Button><Button variant="accent" icon={Zap} onClick={() => startScenario(0)}>Starta snabbpresentation</Button></>}>
       <div className="grid grid-cols-2 overflow-hidden rounded-card border border-line bg-white shadow-card md:grid-cols-3 2xl:grid-cols-6">
         {kpis.map((k) => {
           const d = ((k.value - k.prev) / k.prev) * 100, up = d >= 0, good = k.good === null ? null : (k.good === 'up') === up
@@ -74,7 +75,7 @@ export function Dashboard() {
         <ChartCard title="Granskade dokument" sub={`${num(month.docs)} hittills i december`} data={months} x="m" kind="area" series={[{ key: 'docs', label: 'Dokument' }]} />
         <ChartCard title="Identifierade fel per månad" sub={`${num(month.errors)} hittills i december`} data={months} x="m" kind="bar" series={[{ key: 'errors', label: 'Fel' }]} />
         <ChartCard title="Vad felen gäller" sub="Andel av alla fel, 12 månader" data={ERROR_TYPES.map((e) => ({ t: e.key, v: Math.round(e.share * 100) }))} x="t" kind="hbar" unit="%" target="Feltyp" series={[{ key: 'v', label: 'Andel' }]} onPick={() => nav('/analys?flik=diagnostisk')} />
-        <ChartCard title="Beräknad tidsbesparing" sub={`Antagande: ${TIME_MODEL.perDocument} min per dokument, ${TIME_MODEL.perClassification} min per klassificering`} data={months} x="m" kind="area" unit="h" series={[{ key: 'hours', label: 'Timmar' }]} className="xl:col-span-2" />
+        <ChartCard title="Beräknad tidsbesparing" sub={`Illustrativt antagande: ${TIME_MODEL.before} min per försändelse i dag, ${TIME_MODEL.after} min med ClearPort`} data={months} x="m" kind="area" unit="h" series={[{ key: 'hours', label: 'Timmar' }]} className="xl:col-span-2" />
         <Card title="Verifierade produkter" sub="Andel av registret">
           <p className="tnum text-[32px] leading-10 font-semibold tracking-[-0.02em]">{pct(share)}</p>
           <div className="mt-1 mb-4"><Progress value={share} label="Andel verifierade produkter" /></div>

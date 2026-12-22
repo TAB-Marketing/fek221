@@ -42,7 +42,7 @@ export function Badge({ tone = 'neutral', children, icon: Icon, className, title
   return <span title={title} className={cls('inline-flex h-[22px] max-w-full items-center gap-1 rounded-md px-2 text-xs font-medium whitespace-nowrap', TONE[tone], className)}>{Icon && <Icon size={12} strokeWidth={2.2} aria-hidden />}<span className="truncate">{children}</span></span>
 }
 export const productTone: Record<ProductStatus, Tone> = { Verifierad: 'ok', 'Behöver granskas': 'info', 'Saknar varukod': 'err', 'Inaktuell varukod': 'warn', 'Möjlig felklassificering': 'warn', 'Väntar på komplettering': 'neutral' }
-export const shipTone: Record<ShipmentStatus, Tone> = { Utkast: 'neutral', 'Väntar på dokument': 'warn', 'Pågående granskning': 'info', 'Kräver åtgärd': 'err', 'Klar för internt godkännande': 'ok', 'Godkänd internt': 'ok', 'Under transport': 'info', Levererad: 'neutral' }
+export const shipTone: Record<ShipmentStatus, Tone> = { Utkast: 'neutral', 'Väntar på dokument': 'warn', 'Pågående granskning': 'info', 'Kräver åtgärd': 'err', 'Klar för intern granskning': 'ok', 'Godkänd internt': 'ok', 'Under transport': 'info', Levererad: 'neutral' }
 export const ProductBadge = ({ s }: { s: ProductStatus }) => <Badge tone={productTone[s]} icon={s === 'Verifierad' ? Check : s === 'Saknar varukod' ? CircleAlert : productTone[s] === 'warn' ? TriangleAlert : undefined}>{s}</Badge>
 export const ShipBadge = ({ s }: { s: ShipmentStatus }) => <Badge tone={shipTone[s]} icon={s === 'Kräver åtgärd' ? CircleAlert : s === 'Godkänd internt' ? Check : undefined}>{s}</Badge>
 export const RiskBadge = ({ r }: { r: Risk }) => <Badge tone={r === 'Hög' ? 'err' : r === 'Medel' ? 'warn' : 'neutral'}>{r} risk</Badge>

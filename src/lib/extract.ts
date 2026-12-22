@@ -63,7 +63,7 @@ export const pdfjs = () => (lib ??= (async () => {
 
 export async function readPdf(data: ArrayBuffer): Promise<{ text: string; lines: Line[] }> {
   const { getDocument } = await pdfjs()
-  const doc = await getDocument({ data: data.slice(0) }).promise
+  const doc = await getDocument({ data: data.slice(0), verbosity: 0 }).promise
   const lines: Line[] = []
   for (let n = 1; n <= Math.min(doc.numPages, 20); n++) {
     const page = await doc.getPage(n)
