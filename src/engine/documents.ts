@@ -352,3 +352,43 @@ export function unifyPlan(f: Finding): UnifyPlan | null {
 }
 /** De dokument som behöver en ny version för att alla ska ange samma värde. */
 export const unifyValues = (plan: UnifyPlan, value: string) => plan.refs.filter((r) => r.value !== value.trim()).map((r) => ({ type: r.type, field: plan.field, value: value.trim() }))
+
+/* Skapa dokument: försändelsens uppgifter anges en gång och alla dokument byggs ur samma källa. */
+export type Facts = Partial<Record<FieldKey, string>>
+/** Uppgifterna i den ordning de fylls i. Dokumentnummer och datum sätts av ClearPort. */
+export const FACT_GROUPS: { title: string; fields: FieldKey[] }[] = [
+  { title: 'Parter och villkor', fields: ['seller', 'buyer', 'incoterm'] },
+  { title: 'Varan', fields: ['article', 'description', 'hsCode', 'origin', 'material', 'features'] },
+  { title: 'Mängd och vikt', fields: ['quantity', 'packages', 'netWeight', 'grossWeight'] },
+  { title: 'Belopp', fields: ['unitPrice', 'total', 'currency'] },
+  { title: 'Transport', fields: ['portLoad', 'portDischarge', 'container'] },
+]
+/** Dokument som utfärdas av någon annan skapas bara som underlag och får en egen rubrik. */
+export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; note: string }>> = {
+  bl: { en: 'SHIPPING INSTRUCTION (DRAFT)', sv: 'Underlag till konossement', note: 'Underlag till transportören. Konossementet utfärdas av rederiet och är inte utfärdat här.' },
+  cmr: { en: 'TRANSPORT INSTRUCTION (DRAFT)', sv: 'Underlag till CMR-fraktsedel', note: 'Underlag till transportören. Fraktsedeln utfärdas vid lastning och är inte utfärdad här.' },
+  coo: { en: 'ORIGIN DETAILS (DRAFT)', sv: 'Underlag till ursprungsintyg', note: 'Underlag för ansökan. Ursprungsintyget utfärdas av behörig instans och är inte utfärdat här.' },
+}
+export const docTitle = (d: Pick<DocRecord, 'type' | 'source'>) => (d.source === 'Skapad' && DRAFT_ONLY[d.type]) || DOC[d.type]
+/** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
+export const creatable = (s?: Shipment): DocType[] => (s ? requiredDocs(s).filter((t) => t !== 'spec') : ['invoice', 'packing', 'bl'])
+/** Förifyllda uppgifter: det som redan skapats i ClearPort, annars försändelsen och produktregistret. */
+export function factsFor(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
+  const out: Facts = {}
+  if (s) for (const d of buildDocs(s, products, true)) for (const [k, v] of Object.entries(d.fields)) if (v && k !== 'docNo' && k !== 'date') out[k as FieldKey] ??= v
+  for (const d of activeDocs(docs).filter((x) => x.source === 'Skapad')) for (const [k, v] of Object.entries(d.fields)) if (k !== 'docNo' && k !== 'date') out[k as FieldKey] = v
+  return out
+}
+/** Fält som behövs för de valda dokumenten och som saknar värde. */
+export const missingFacts = (facts: Facts, types: DocType[]) => [...new Set(types.flatMap((t) => DOC_FIELDS[t]))].filter((k) => k !== 'docNo' && k !== 'date' && !(facts[k] ?? '').trim())
+const PREFIX: Partial<Record<DocType, string>> = { invoice: 'INV', packing: 'PL', bl: 'SI', cmr: 'TI', coo: 'OD' }
+/** Bygger en ny version av varje valt dokument ur samma uppgifter. Värdena kan därför inte skilja sig åt. */
+export function docsFromFacts(sid: string, facts: Facts, types: DocType[], existing: DocRecord[], at: string, by: string): DocRecord[] {
+  const clean = Object.fromEntries(Object.entries(facts).map(([k, v]) => [k, (v ?? '').trim()])) as Facts
+  const tag = sid.replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'EGNA'
+  return types.map((type) => {
+    const version = Math.max(0, ...existing.filter((d) => d.type === type).map((d) => d.version)) + 1
+    const all: Facts = { ...clean, docNo: `${PREFIX[type] ?? type.toUpperCase()}-${tag}-${at.slice(2, 4)}-V${version}`, date: at.slice(0, 10) }
+    return { id: `${sid}-${type}-v${version}`, shipmentId: sid, type, version, state: 'Godkänt utkast', source: 'Skapad', createdAt: at, createdBy: by, note: DRAFT_ONLY[type]?.note ?? 'Skapad i ClearPort ur försändelsens uppgifter.', fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])) }
+  })
+}

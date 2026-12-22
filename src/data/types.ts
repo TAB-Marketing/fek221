@@ -48,7 +48,7 @@ export interface DocRecord {
   fields: Partial<Record<FieldKey, string>>
   version: number
   state: 'Original' | 'Korrigerad version' | 'Utkast' | 'Godkänt utkast'
-  source: 'Demo' | 'Uppladdad'
+  source: 'Demo' | 'Uppladdad' | 'Skapad'
   createdAt: string
   createdBy: string
   note?: string

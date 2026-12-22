@@ -57,6 +57,16 @@ Dokumentgranskningen börjar med en enda ruta för uppladdning.
 Demon har två utseenden. Det ljusa med vit bakgrund är förvalt. Varje område i menyn har en egen färg (blå, grön, lila, bärnsten) som återkommer på nyckeltalen. Det mörka utseendet väljs med knappen i sidhuvudet. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,
 och valet sparas i webbläsaren. Färgerna finns på ett ställe, `src/index.css`. Rubriker och stora tal är satta i Outfit, löptext och tabeller i Inter. Varning är gul, fel är röd och godkänt är grönt i det mörka läget. Dokumentbladen visas alltid som ljusa papper.
 
+## Skapa dokumenten ur samma uppgifter
+
+Under Dokumentgranskning finns knappen Skapa dokumenten här. Uppgifterna anges en gång, förifyllda från försändelsen
+och produktregistret, och varje dokument byggs ur samma källa. Samma uppgift kan därför inte skilja sig mellan dokumenten.
+En ändring ger en ny version av alla valda dokument. Äldre versioner ligger kvar.
+
+Handelsfaktura och packlista skapas som dokument. Konossement, CMR-fraktsedel och ursprungsintyg utfärdas av andra,
+så för dem skapas bara ett underlag som är märkt DRAFT. Granskningen finns kvar för dokument som kommer utifrån.
+Logiken ligger i `docsFromFacts` och `factsFor` i `src/engine/documents.ts`.
+
 ## Genomgående rättning
 
 När dokumenten anger olika värden för samma uppgift visar **Gör lika i alla dokument** de värden som förekommer och var de står.

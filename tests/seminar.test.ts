@@ -180,3 +180,28 @@ describe('eftervärden i granskningsresultatet', () => {
     expect(v3[0].before[0].value).toBe('Stol')
   })
 })
+
+describe('skapa dokument ur samma uppgifter', () => {
+  it('ger dokument utan avvikelser för exempelförsändelsen', async () => {
+    const { creatable, docsFromFacts, factsFor, missingFacts, reviewDocuments, requiredDocs, weightOf, activeDocs } = await import('@/engine/documents')
+    const ship = s().shipment(DEMO_SHIPMENT)!, products = s().linesOf(ship), types = creatable(ship)
+    const facts = factsFor([], ship, products)
+    expect(missingFacts(facts, types)).toEqual([])
+    const docs = docsFromFacts(ship.id, facts, types, [], '2026-12-22T10:00:00', 'Test')
+    for (const k of ['description', 'grossWeight', 'packages'] as const) expect(new Set(docs.filter((d) => k in d.fields).map((d) => d.fields[k])).size).toBe(1)
+    const res = reviewDocuments({ docs: activeDocs(docs), products, required: requiredDocs(ship).filter((t) => t !== 'spec'), expectedNet: weightOf(ship, products) })
+    expect(res.findings).toEqual([])
+  })
+  it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
+    const { docsFromFacts, factsFor, activeDocs, docTitle } = await import('@/engine/documents')
+    const ship = s().shipment(DEMO_SHIPMENT)!, products = s().linesOf(ship)
+    const v1 = docsFromFacts(ship.id, factsFor([], ship, products), ['invoice', 'packing', 'bl'], [], '2026-12-22T10:00:00', 'Test')
+    const facts = { ...factsFor(v1, ship, products), grossWeight: '7 350 kg' }
+    const all = [...v1, ...docsFromFacts(ship.id, facts, ['invoice', 'packing', 'bl'], v1, '2026-12-22T11:00:00', 'Test')]
+    const act = activeDocs(all)
+    expect(act.map((d) => d.version)).toEqual([2, 2, 2])
+    expect(act.every((d) => d.fields.grossWeight === '7 350 kg')).toBe(true)
+    expect(docTitle(act.find((d) => d.type === 'bl')!).en).toContain('DRAFT')
+    expect(docTitle(act.find((d) => d.type === 'invoice')!).en).toBe('COMMERCIAL INVOICE')
+  })
+})

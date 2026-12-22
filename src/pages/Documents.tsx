@@ -1,11 +1,11 @@
 import { zipSync } from 'fflate'
 import { reveal } from '@/lib/scroll'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, Equal, FilePlus2, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, correctedVersion, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, FIELD, locationOf, requiredDocs, unifyPlan, unifyValues, type UnifyPlan } from '@/engine/documents'
+import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
+import { activeDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docTitle, DRAFT_ONLY, FACT_GROUPS, factsFor, FIELD, locationOf, missingFacts, requiredDocs, unifyPlan, unifyValues, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -14,14 +14,14 @@ import { documentPdf } from '@/lib/pdf'
 import { reviewer } from '@/services/demo'
 import { CUSTOM, REVIEW_STEPS, useStore } from '@/store/store'
 import { party } from '@/data/parties'
-import { Badge, Button, Card, ConfirmModal, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, Notice, Page, Progress, Select, ShipBadge, Table, Td, Th } from '@/ui'
+import { Badge, Button, Card, Checkbox, ConfirmModal, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, Notice, Page, Progress, Select, ShipBadge, Table, Td, Th } from '@/ui'
 import { Dropzone } from '@/ui/Dropzone'
 
 const findingLabel = (n: number) => n === 0 ? '' : n === 1 ? ' · 1 avvikelse' : ` · ${n} avvikelser`
 
 const st = () => useStore.getState()
 const ACCEPT = '.pdf,.txt,image/*,application/pdf'
-const docName = (d: DocRecord) => `${DOC[d.type].sv} v${d.version}`
+const docName = (d: DocRecord) => `${docTitle(d).sv} v${d.version}`
 
 export function Documents() {
   const s = useStore(), r = s.review
@@ -30,7 +30,8 @@ export function Documents() {
   useEffect(() => { const x = st(); if (x.review.shipmentId !== want && (want === CUSTOM || x.shipment(want))) x.openReview(want) }, [want])
   const id = r.shipmentId, ship = s.shipment(id), docs = s.docsOf(id), findings = s.findingsOf(id)
   const shown = r.phase === 'done' ? findings : []
-  const [docId, setDocId] = useState<string | null>(null), [busy, setBusy] = useState(false), [draftFor, setDraftFor] = useState<Finding | null>(null), [resolve, setResolve] = useState<Finding | null>(null), [edit, setEdit] = useState<string | null>(null)
+  const [docId, setDocId] = useState<string | null>(null), [busy, setBusy] = useState(false), [draftFor, setDraftFor] = useState<Finding | null>(null), [resolve, setResolve] = useState<Finding | null>(null), [edit, setEdit] = useState<string | null>(null), [create, setCreate] = useState(false)
+  const made = docs.some((d) => d.source === 'Skapad')
   const active = activeDocs(docs), sel = shown.find((f) => f.id === r.selected) ?? null
   const doc = docs.find((d) => d.id === docId) ?? active[0] ?? docs[0]
   // Ett valt fel öppnar det dokument som avviker
@@ -80,6 +81,7 @@ export function Documents() {
   return (
     <Page title="Dokumentgranskning" sub="Jämför dokumenten med varandra, med produktregistret och med grundläggande regler innan varorna skickas." actions={<>
       {r.phase !== 'running' && docs.length > 0 && <Button icon={FileText} onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</Button>}
+      {r.phase !== 'running' && docs.length > 0 && <Button icon={FilePen} onClick={() => setCreate(true)}>{made ? 'Ändra uppgifterna' : 'Skapa dokumenten här'}</Button>}
       {docs.length > 0 && <Button variant="primary" icon={r.phase === 'done' ? RefreshCw : Play} disabled={!active.length || r.phase === 'running'} onClick={() => void s.runReview()}>{r.phase === 'done' ? 'Granska igen' : 'Granska dokumenten'}</Button>}</>}>
       <Card className="mb-5"><div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <Field label="Försändelse" className="w-full sm:w-96">{(f) => <Select id={f} value={id} onChange={(e) => pick(e.target.value)}><option value={CUSTOM}>Egna dokument, utan försändelse</option>{ship && !choices.some((x) => x.id === id) && <option value={id}>{id}</option>}{choices.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.fromPlace} till {x.toPlace}{findingLabel(x.findings.filter((f2) => f2.state !== 'Åtgärdad').length)}</option>)}</Select>}</Field>
@@ -91,12 +93,12 @@ export function Documents() {
       {allDone && <Outcome base={base} findings={findings} ship={ship} onApprove={() => s.approveShipment(id)} />}
       {stale && <Notice tone="warn" className="mb-5" title="Resultatet är inte uppdaterat"><span className="flex flex-wrap items-center gap-3">Ett rättelseutkast har godkänts efter den senaste granskningen.<Button size="sm" variant="primary" icon={RefreshCw} onClick={() => void s.runReview()}>Kör ny granskning</Button></span></Notice>}
 
-      {!docs.length && <div className="mx-auto max-w-2xl" data-testid="dokument-start"><Card><div className="text-center"><h2 className="text-base font-semibold">Börja med att lägga in dokumenten</h2><p className="mx-auto mt-1 max-w-md text-ink-2">Faktura, packlista, transportdokument och produktblad jämförs med varandra och med produktregistret.</p></div><div className="mt-4"><Dropzone multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Släpp dokumenten här eller välj från datorn" sub="PDF, bild eller text. Flera åt gången. Filerna stannar i webbläsaren." /></div><p className="mt-4 text-center text-[13px] text-ink-3">Har du inga dokument till hands? <button type="button" className="inline-flex min-h-6 items-center font-medium text-cobalt-700 hover:underline" onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</button></p></Card></div>}
+      {!docs.length && <div className="mx-auto max-w-2xl" data-testid="dokument-start"><Card><div className="text-center"><h2 className="text-base font-semibold">Börja med att lägga in dokumenten</h2><p className="mx-auto mt-1 max-w-md text-ink-2">Faktura, packlista, transportdokument och produktblad jämförs med varandra och med produktregistret.</p></div><div className="mt-4"><Dropzone multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Släpp dokumenten här eller välj från datorn" sub="PDF, bild eller text. Flera åt gången. Filerna stannar i webbläsaren." /></div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-4 py-3" data-testid="skapa-start"><p className="min-w-0 flex-1 text-[13px] text-ink-2"><span className="block text-sm font-medium text-ink">Har du inga dokument ännu?</span>Ange uppgifterna en gång, så skapas dokumenten med samma uppgifter i alla.</p><Button variant="primary" icon={FilePen} onClick={() => setCreate(true)}>Skapa dokumenten här</Button></div><p className="mt-4 text-center text-[13px] text-ink-3">Vill du bara prova? <button type="button" className="inline-flex min-h-6 items-center font-medium text-cobalt-700 hover:underline" onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</button></p></Card></div>}
       {docs.length > 0 && <div className="grid gap-5 xl:grid-cols-[250px_minmax(0,1fr)_380px]">
         <Card title="Dokument" pad={false} className="self-start">
           <ul className="px-2 pb-2">
             {docs.map((d) => { const bad = open.some((f) => f.refs.some((x) => x.docId === d.id && x.deviates)), old = !active.includes(d) && d.state !== 'Utkast'
-              return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{DOC[d.type].sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{sel?.refs.some((x) => x.docId === d.id) ? <span className="mt-0.5 shrink-0 rounded bg-cobalt-600 px-1.5 text-xs leading-[18px] font-medium text-on-accent">Berörs</span> : bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
+              return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{docTitle(d).sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{sel?.refs.some((x) => x.docId === d.id) ? <span className="mt-0.5 shrink-0 rounded bg-cobalt-600 px-1.5 text-xs leading-[18px] font-medium text-on-accent">Berörs</span> : bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
             {missing.map((t) => <li key={t} className="flex items-center gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="text-warn" aria-hidden /><span>{DOC[t].sv}<span className="block text-xs text-warn">Saknas</span></span></li>)}
           </ul>
           <div className="border-t border-line p-3"><Dropzone compact multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Ladda upp dokument" sub="PDF, bild eller text. Flera åt gången." />
@@ -117,6 +119,7 @@ export function Documents() {
       </div>}
 
       {r.phase === 'done' && r.checks.length > 0 && <Matrix checks={r.checks} types={active.map((d) => d.type)} findings={shown} onPick={(f) => { s.setReview({ selected: f.id }); document.getElementById('innehall')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
+      {create && <CreateModal ship={ship} docs={docs} products={ship ? s.linesOf(ship) : []} onClose={() => setCreate(false)} onCreate={(f, t) => { setCreate(false); setDocId(null); void s.createDocs(id, f, t) }} />}
       {draftFor && (unifyPlan(draftFor) ? <UnifyModal f={draftFor} plan={unifyPlan(draftFor)!} onClose={() => setDraftFor(null)} onDraft={(v) => { s.createDraft(id, draftFor, v); setDraftFor(null) }} onApply={(v) => { const f = draftFor; setDraftFor(null); void s.unifyField(id, f, v) }} /> : <DraftModal f={draftFor} docs={active} onClose={() => setDraftFor(null)} onSave={(v) => { s.createDraft(id, draftFor, v); setDraftFor(null) }} />)}
       <ConfirmModal open={!!resolve} onClose={() => setResolve(null)} title="Markera avvikelsen som genomförd" confirm="Markera som genomförd" check="Jag har kontrollerat att avvikelsen är hanterad" text={<p>{resolve?.title}. Dokumenten ändras inte. Vid nästa granskning kommer avvikelsen tillbaka om dokumenten fortfarande skiljer sig åt.</p>} onConfirm={() => { if (resolve && s.guard('dokument')) { s.setFinding(id, resolve.id, { state: 'Åtgärdad' }); s.toast('Avvikelsen är markerad som genomförd.') } }} />
       {edit && docs.some((d) => d.id === edit) && <EditFields d={docs.find((d) => d.id === edit)!} onClose={() => setEdit(null)} />}
@@ -197,6 +200,35 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
     </Card>
   )
 }
+/** Skapa dokument: uppgifterna anges en gång och varje dokument byggs ur samma källa, så att de inte kan skilja sig åt. */
+function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onCreate: (facts: Facts, types: DocType[]) => void }) {
+  const offered = useMemo(() => creatable(ship), [ship]), again = docs.some((d) => d.source === 'Skapad')
+  const [facts, setFacts] = useState<Facts>(() => factsFor(docs, ship, products))
+  const [types, setTypes] = useState<DocType[]>(() => { const had = activeDocs(docs).filter((d) => d.source === 'Skapad').map((d) => d.type); return had.length ? offered.filter((t) => had.includes(t)) : offered })
+  const [tried, setTried] = useState(false)
+  const need = new Set(types.flatMap((t) => DOC_FIELDS[t])), missing = missingFacts(facts, types)
+  const replaces = types.filter((t) => docs.some((d) => d.type === t && d.source !== 'Skapad'))
+  const submit = () => { if (!types.length || missing.length) return setTried(true); onCreate(facts, types) }
+  return (
+    <Modal open wide onClose={onClose} title={again ? 'Ändra uppgifterna' : 'Skapa dokumenten ur samma uppgifter'} sub={again ? 'En ändring ger en ny version av alla valda dokument.' : 'Du anger varje uppgift en gång. Alla dokument får exakt samma värde.'} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" icon={FilePen} onClick={submit}>{again ? 'Skapa ny version' : 'Skapa'} av {types.length} dokument</Button></>}>
+      <div className="space-y-5" data-testid="skapa-dokument">
+        <fieldset><legend className="mb-2 font-medium">Dokument som ska skapas</legend>
+          <ul className="grid gap-2 sm:grid-cols-2">{offered.map((t) => <li key={t} className="rounded-lg border border-line px-3 py-2"><Checkbox checked={types.includes(t)} onChange={(v) => setTypes(v ? offered.filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} label={DRAFT_ONLY[t]?.sv ?? DOC[t].sv} />{DRAFT_ONLY[t] && <p className="mt-0.5 pl-6 text-xs text-ink-3">Endast underlag. Utfärdas av någon annan.</p>}</li>)}</ul>
+          {tried && !types.length && <p className="mt-2 text-[13px] text-err" role="alert">Välj minst ett dokument.</p>}
+        </fieldset>
+        {ship && !again && <Notice>Uppgifterna är hämtade från försändelsen {ship.id} och produktregistret. Kontrollera dem innan du skapar dokumenten.</Notice>}
+        {FACT_GROUPS.map((g) => { const fields = g.fields.filter((k) => need.has(k)); return fields.length > 0 && (
+          <fieldset key={g.title}><legend className="mb-2 font-medium">{g.title}</legend>
+            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{fields.map((k) => { const used = types.filter((t) => DOC_FIELDS[t].includes(k)), bad = tried && !(facts[k] ?? '').trim(), longText = k === 'description' || k === 'seller' || k === 'buyer' || k === 'features'
+              return <Field key={k} label={FIELD[k].sv} className={cls(longText && 'sm:col-span-2')} hint={used.length === types.length ? 'Används i alla valda dokument' : `Används i ${used.map((t) => DOC[t].short.toLowerCase()).join(', ')}`} error={bad ? 'Uppgiften behövs i de valda dokumenten.' : undefined}>{(fid) => <Input id={fid} data-fact={k} value={facts[k] ?? ''} aria-invalid={bad || undefined} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })} />}</Field> })}</div>
+          </fieldset>) })}
+        {tried && missing.length > 0 && <p className="text-[13px] text-err" role="alert">{missing.length} uppgifter saknas: {missing.map((k) => FIELD[k].sv.toLowerCase()).join(', ')}.</p>}
+        {replaces.length > 0 && <Notice tone="warn">Det finns redan {replaces.map((t) => DOC[t].def).join(', ')} från någon annan. De nya versionerna ersätter dem i granskningen. Originalen ligger kvar i listan.</Notice>}
+        <Notice>Dokumenten skapas som utkast och kontrolleras direkt mot varandra och mot produktregistret. Du ansvarar för att uppgifterna stämmer med varorna. Konossement, fraktsedel och ursprungsintyg utfärdas av andra, därför skapas bara underlag till dem.</Notice>
+      </div>
+    </Modal>
+  )
+}
 /** Genomgående rättning: välj ett av de värden som dokumenten anger, eller skriv ett nytt, och inför det överallt. */
 function UnifyModal({ f, plan, onClose, onDraft, onApply }: { f: Finding; plan: UnifyPlan; onClose: () => void; onDraft: (v: ReturnType<typeof unifyValues>) => void; onApply: (v: ReturnType<typeof unifyValues>) => void }) {
   const [pick, setPick] = useState<string | null>(plan.suggested), [own, setOwn] = useState('')
@@ -270,7 +302,7 @@ function Paper({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err' |
   const sums = (['packages', 'netWeight', 'grossWeight', 'total', 'currency'] as FieldKey[]).filter((k) => have.has(k))
   return (
     <div ref={box} lang="en" data-theme="ljus" className="mx-auto min-h-[560px] max-w-[680px] bg-surface text-ink px-6 py-7 text-[12.5px] leading-[18px] shadow-pop sm:px-9">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-navy-900 pb-3"><div><p className="text-[17px] leading-6 font-bold tracking-[0.02em]">{DOC[d.type].en}</p><p className="text-[10.5px] text-[#6b7280]">Fictitious document for demonstration</p></div><div className="text-right">{have.has('docNo') && <p><span className="text-[#6b7280]">No </span><V k="docNo" big /></p>}{have.has('date') && <p><span className="text-[#6b7280]">Date </span><V k="date" /></p>}</div></div>
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-navy-900 pb-3"><div><p className="text-[17px] leading-6 font-bold tracking-[0.02em]">{docTitle(d).en}</p><p className="text-[10.5px] text-[#6b7280]">Fictitious document for demonstration</p></div><div className="text-right">{have.has('docNo') && <p><span className="text-[#6b7280]">No </span><V k="docNo" big /></p>}{have.has('date') && <p><span className="text-[#6b7280]">Date </span><V k="date" /></p>}</div></div>
       <div className="grid gap-x-8 gap-y-4 border-b border-line py-4 sm:grid-cols-2">{block('seller', d.type === 'bl' ? 'Shipper' : d.type === 'spec' ? 'Manufacturer' : undefined)}{block('buyer', d.type === 'bl' ? 'Consignee' : undefined)}{block('incoterm')}{block('portLoad')}{block('portDischarge')}{block('container')}</div>
       {line.length > 0 && <div className="py-4">{d.type === 'spec' ? <div className="grid gap-4">{line.map((k) => block(k))}{block('material')}{block('features')}</div> : <div className="overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="border-b border-ink-3/40 align-bottom text-[10.5px] text-[#6b7280]">{line.map((k) => <th key={k} className="py-1.5 pr-3 font-medium">{FIELD[k].en}</th>)}</tr></thead><tbody><tr className="align-top">{line.map((k) => <td key={k} className={cls('py-2.5 pr-3', k === 'description' ? 'min-w-40' : 'min-w-16')}><V k={k} /></td>)}</tr></tbody></table></div>}</div>}
       {sums.length > 0 && <dl className="ml-auto w-full max-w-72 border-t border-ink-3/40 pt-2">{sums.map((k) => <div key={k} className="flex justify-between gap-6 py-1.5"><dt className="text-[#6b7280]">{FIELD[k].en}</dt><dd className="tnum text-right"><V k={k} big={k === 'total'} /></dd></div>)}</dl>}

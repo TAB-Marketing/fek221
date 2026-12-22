@@ -1,6 +1,6 @@
 import type { jsPDF } from 'jspdf'
 import type { Classification } from '@/engine/classify'
-import { DOC, DOC_FIELDS, FIELD } from '@/engine/documents'
+import { DOC_FIELDS, docTitle, FIELD } from '@/engine/documents'
 import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
@@ -16,7 +16,7 @@ const foot = (d: jsPDF, text: string) => { d.setFontSize(7.5).setTextColor(110).
 export async function documentPdf(doc: DocRecord): Promise<Blob> {
   const d = await load(), f = doc.fields
   d.setFillColor(...NAVY).rect(0, 0, 210, 3, 'F')
-  d.setFont('helvetica', 'bold').setFontSize(17).text(DOC[doc.type].en, 18, 22)
+  d.setFont('helvetica', 'bold').setFontSize(17).text(docTitle(doc).en, 18, 22)
   d.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(110).text(t('Fictitious document for demonstration purposes only'), 18, 27.5).setTextColor(0)
   let y = 38
   for (const k of DOC_FIELDS[doc.type]) {
