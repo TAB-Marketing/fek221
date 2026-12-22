@@ -14,6 +14,8 @@ import { DemoBar, DemoPicker } from '@/demo/DemoBar'
 import { TaskModal } from '@/pages/Tasks'
 
 type Item = { to: string; label: string; icon: LucideIcon; count?: number }
+/** Varje menygrupp har en egen färg på ikonerna och på det valda menyvalet. */
+const HUE = [['text-h1', 'bg-h1-bg'], ['text-h2', 'bg-h2-bg'], ['text-h3', 'bg-h3-bg'], ['text-h4', 'bg-h4-bg']] as const
 function useNav(): { head: string; items: Item[] }[] {
   const tasks = useStore((s) => s.tasks.filter((t) => t.status !== 'Löst').length), regs = useStore((s) => s.regs.filter((r) => r.live && r.status === 'Ny').length)
   const act = useStore((s) => s.shipments.filter((x) => x.status === 'Kräver åtgärd').length)
@@ -27,20 +29,20 @@ function useNav(): { head: string; items: Item[] }[] {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const nav = useNav()
   const user = useStore((s) => s.settings.users.find((u) => u.id === s.userId)!), company = useStore((s) => s.settings.company.name)
-  const link = (i: Item) => (
-    <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate} className={({ isActive: a }) => cls('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors focus-visible:outline-white', a ? 'bg-nav-active font-medium text-on-nav-active' : 'text-white/72 hover:bg-white/7 hover:text-white')}>
-      <i.icon size={17} strokeWidth={1.8} aria-hidden /><span className="flex-1">{i.label}</span>{!!i.count && <span className="tnum rounded bg-white/12 px-1.5 text-xs">{i.count}</span>}
+  const link = (i: Item, hue: readonly [string, string] = ['text-side-2', 'bg-side-hover']) => (
+    <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate} className={({ isActive: a }) => cls('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors ', a ? cls(hue[1], 'font-medium text-on-side') : 'text-side-2 hover:bg-side-hover hover:text-on-side')}>
+      <i.icon size={17} strokeWidth={1.8} className={hue[0]} aria-hidden /><span className="flex-1">{i.label}</span>{!!i.count && <span className="tnum rounded bg-side-hover px-1.5 text-xs text-on-side">{i.count}</span>}
     </NavLink>
   )
   return (
-    <div className="cp-side flex h-full flex-col bg-navy-900 text-white">
-      <div className="flex h-14 shrink-0 items-center px-5"><Logo onDark /></div>
+    <div className="cp-side flex h-full flex-col border-r border-side-line bg-side text-on-side">
+      <div className="flex h-14 shrink-0 items-center px-5"><Logo /></div>
       <nav aria-label="Huvudmeny" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scroll-thin">
-        {nav.map((g) => <div key={g.head} className="mt-4 first:mt-2"><p className="mb-1 px-2.5 text-xs text-white/50">{g.head}</p><div className="space-y-0.5">{g.items.map(link)}</div></div>)}
+        {nav.map((g, n) => <div key={g.head} className="mt-4 first:mt-2"><p className="mb-1 px-2.5 text-xs text-side-2">{g.head}</p><div className="space-y-0.5">{g.items.map((i) => link(i, HUE[n % HUE.length]))}</div></div>)}
       </nav>
-      <div className="border-t border-white/10 p-3">
+      <div className="border-t border-side-line p-3">
         {link({ to: '/hjalp', label: 'Hjälpcenter', icon: CircleHelp })}
-        <NavLink to="/installningar?flik=foretag" onClick={onNavigate} className="mt-1 flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-white/7"><Avatar initials={user.initials} dark /><span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[13px] font-medium">{user.name}</span><span className="block truncate text-xs text-white/60">{company}</span></span></NavLink>
+        <NavLink to="/installningar?flik=foretag" onClick={onNavigate} className="mt-1 flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-side-hover"><Avatar initials={user.initials} /><span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-[13px] font-medium">{user.name}</span><span className="block truncate text-xs text-side-2">{company}</span></span></NavLink>
       </div>
     </div>
   )

@@ -3,6 +3,22 @@
 @import '@fontsource-variable/outfit';
 
 @theme {
+  --color-page: #ffffff;
+  --color-side: #ffffff;
+  --color-on-side: #101828;
+  --color-side-2: #5b6577;
+  --color-side-hover: #f2f4f7;
+  --color-side-line: #e4e7ec;
+  --color-h1: #2457e6;
+  --color-h1-bg: #edf2fe;
+  --color-h2: #0b7a6c;
+  --color-h2-bg: #e6f5f2;
+  --color-h3: #7440c9;
+  --color-h3-bg: #f2ecfc;
+  --color-h4: #a85a08;
+  --color-h4-bg: #fdf2e3;
+  --color-h5: #b8336a;
+  --color-h5-bg: #fcebf1;
   --font-sans: 'Inter Variable', 'Inter', system-ui, sans-serif;
   --font-display: 'Outfit Variable', 'Inter Variable', system-ui, sans-serif;
   --color-surface: #ffffff;
@@ -49,9 +65,25 @@
   @keyframes slide { from { opacity: 0; transform: translateX(24px) } }
   @keyframes scanline { 0%, 100% { top: 4% } 50% { top: 94% } }
 }
-/* Två utseenden med samma blå accent. Det mörka är förvalt. Det ljusa finns kvar och går att välja i sidhuvudet.
-   Ett element med data-theme="ljus" inuti den mörka sidan får tillbaka de ljusa färgerna, vilket dokumentbladen använder. */
+/* Två utseenden. Det ljusa med vit bakgrund är förvalt, det mörka väljs i sidhuvudet. Varje område har en egen färg (h1 till h5).
+   Ett element med data-theme="ljus" inuti den mörka sidan får de ljusa färgerna, vilket dokumentbladen använder. */
 :root, [data-theme='ljus'] {
+  --color-page: #ffffff;
+  --color-side: #ffffff;
+  --color-on-side: #101828;
+  --color-side-2: #5b6577;
+  --color-side-hover: #f2f4f7;
+  --color-side-line: #e4e7ec;
+  --color-h1: #2457e6;
+  --color-h1-bg: #edf2fe;
+  --color-h2: #0b7a6c;
+  --color-h2-bg: #e6f5f2;
+  --color-h3: #7440c9;
+  --color-h3-bg: #f2ecfc;
+  --color-h4: #a85a08;
+  --color-h4-bg: #fdf2e3;
+  --color-h5: #b8336a;
+  --color-h5-bg: #fcebf1;
   --color-surface: #ffffff;
   --color-primary: #0b1f3f;
   --color-primary-hover: #13305c;
@@ -102,6 +134,22 @@
   color-scheme: light;
 }
 [data-theme='mork'] {
+  --color-page: #0a0f1a;
+  --color-side: #080d18;
+  --color-on-side: #ffffff;
+  --color-side-2: #b9c3d6;
+  --color-side-hover: rgb(255 255 255 / 0.07);
+  --color-side-line: rgb(255 255 255 / 0.1);
+  --color-h1: #8fb0ff;
+  --color-h1-bg: #1a2850;
+  --color-h2: #4fd1bd;
+  --color-h2-bg: #0f2e2c;
+  --color-h3: #b79cf5;
+  --color-h3-bg: #261f47;
+  --color-h4: #f0b55a;
+  --color-h4-bg: #33260f;
+  --color-h5: #f08bb4;
+  --color-h5-bg: #3a1a2b;
   --color-surface: #121a2b;
   --color-primary: #f1f5fb;
   --color-primary-hover: #dbe3f0;
@@ -155,7 +203,7 @@
   html { -webkit-font-smoothing: antialiased; }
   /* Appen fyller fönstret och rullar bara i sina egna ytor. Roten får aldrig rulla. */
   html, body { overflow: clip; }
-  body { @apply bg-canvas font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
+  body { @apply bg-page font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
   /* Rubriker och stora tal har ett eget typsnitt. Löptext, tabeller och formulär är kvar i Inter. */
   h1, h2 { font-family: var(--font-display); letter-spacing: 0; }
   button, [role='button'], select, label:has(input[type='checkbox']), summary { cursor: pointer; }

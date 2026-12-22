@@ -54,7 +54,7 @@ Dokumentgranskningen börjar med en enda ruta för uppladdning.
 
 ## Utseende
 
-Demon har två utseenden. Det mörka är förvalt, mörkblått med koboltblå accent. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,
+Demon har två utseenden. Det ljusa med vit bakgrund är förvalt. Varje område i menyn har en egen färg (blå, grön, lila, bärnsten) som återkommer på nyckeltalen. Det mörka utseendet väljs med knappen i sidhuvudet. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,
 och valet sparas i webbläsaren. Färgerna finns på ett ställe, `src/index.css`. Rubriker och stora tal är satta i Outfit, löptext och tabeller i Inter. Varning är gul, fel är röd och godkänt är grönt i det mörka läget. Dokumentbladen visas alltid som ljusa papper.
 
 ## Genomgående rättning

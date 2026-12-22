@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, FileSearch, FileWarning, PackageX, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, ArrowUpRight, FileSearch, FileWarning, PackageX, Ship, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { affects } from '@/data/regulations'
@@ -21,11 +21,11 @@ export function Dashboard() {
   const open = active.reduce((a, x) => a + openFindings(x).length, 0)
   const critical = active.filter((x) => openFindings(x).some((f) => f.severity === 'Kritiskt fel'))
   const incomplete = active.filter((x) => x.status === 'Väntar på dokument')
-  const kpis: { label: string; hint: string; value: number; prev: number; to: string }[] = [
-    { label: 'Öppna dokumentationsfel', hint: 'Avvikelser i aktiva försändelser', value: open, prev: PREV.errors, to: '/forsandelser?status=avvikelser' },
-    { label: 'Saknar varukod', hint: 'Produkter som inte kan deklareras', value: counts.missing, prev: PREV.missing, to: '/produkter?status=Saknar varukod' },
-    { label: 'Behöver granskas', hint: 'Förslag som väntar på en människa', value: counts.review, prev: PREV.review, to: '/produkter?status=granskas' },
-    { label: 'Aktiva försändelser', hint: 'Inte levererade', value: active.length, prev: PREV.active, to: '/forsandelser' },
+  const kpis: { label: string; hint: string; value: number; prev: number; to: string; icon: LucideIcon; hue: string }[] = [
+    { label: 'Öppna dokumentationsfel', hint: 'Avvikelser i aktiva försändelser', value: open, prev: PREV.errors, to: '/forsandelser?status=avvikelser', icon: FileWarning, hue: 'bg-h5-bg text-h5' },
+    { label: 'Saknar varukod', hint: 'Produkter som inte kan deklareras', value: counts.missing, prev: PREV.missing, to: '/produkter?status=Saknar varukod', icon: PackageX, hue: 'bg-h4-bg text-h4' },
+    { label: 'Behöver granskas', hint: 'Förslag som väntar på en människa', value: counts.review, prev: PREV.review, to: '/produkter?status=granskas', icon: FileSearch, hue: 'bg-h3-bg text-h3' },
+    { label: 'Aktiva försändelser', hint: 'Inte levererade', value: active.length, prev: PREV.active, to: '/forsandelser', icon: Ship, hue: 'bg-h2-bg text-h2' },
   ]
   const share = (counts.Verifierad / counts.total) * 100
   const regs = s.regs.filter((r) => r.live && r.effective >= DEMO_TODAY).sort((a, b) => a.effective.localeCompare(b.effective)).slice(0, 3)
@@ -42,7 +42,7 @@ export function Dashboard() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr]">
         {kpis.map((k, i) => (
           <Link key={k.label} to={k.to} data-kpi={k.label} className={cls('group flex flex-col rounded-card border border-line bg-surface px-5 py-4 shadow-card transition-colors hover:border-cobalt-600', i === 0 ? 'cp-glow sm:col-span-2 xl:col-span-1' : 'cp-card')}>
-            <p className="font-medium">{k.label}</p><p className="text-[13px] text-ink-3">{k.hint}</p>
+            <div className="flex items-start gap-3"><span className="min-w-0 flex-1"><span className="block font-medium">{k.label}</span><span className="block text-[13px] text-ink-3">{k.hint}</span></span><span className={cls('flex size-9 shrink-0 items-center justify-center rounded-lg', k.hue)}><k.icon size={18} aria-hidden /></span></div>
             <p data-kpi-value className={cls('tnum font-display mt-auto pt-3 font-semibold tracking-[-0.02em]', i === 0 ? 'text-[56px] leading-[60px]' : 'text-[34px] leading-10')}>{num(k.value)}</p>
             <div className="flex flex-wrap items-center justify-between gap-x-3">{delta(k.value, k.prev, k.label === 'Aktiva försändelser' ? null : true)}{i === 0 && <span className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-cobalt-700">Visa försändelserna<ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden /></span>}</div>
           </Link>))}
