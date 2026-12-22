@@ -266,6 +266,9 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(e.missingDocs(['bl'], e.activeDocs([...r.docs, issued]))).toEqual([])
     expect(e.creatable(r.ship, [...r.docs, issued])).not.toContain('bl')
     expect(e.creatable(r.ship, r.docs)).toContain('bl')
+    // En ny version behåller dokumentets datum.
+    const old = { ...r.docs.find((d) => d.type === 'invoice')!, fields: { ...r.docs.find((d) => d.type === 'invoice')!.fields, date: '2026-11-30' } }
+    expect(e.docsFromFacts(r.ship.id, r.facts, ['invoice'], [old], '2026-12-22T12:00:00', 'Test')[0].fields.date).toBe('2026-11-30')
   })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e

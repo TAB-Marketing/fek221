@@ -573,10 +573,12 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
   if (packs !== null && !/[a-zåäö]/i.test(head.packages!)) head.packages = `${num(packs)} ${packUnit(net, packs)}`
   if (gross !== null && !/[a-zåäö]/i.test(head.grossWeight!)) head.grossWeight = weight(gross)
   if (cur) head.currency = cur
-  const tag = sid.replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'EGNA'
+  const tag = sid.replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'EGNA', active = activeDocs(existing)
   return types.map((type) => {
     const version = Math.max(0, ...existing.filter((d) => d.type === type).map((d) => d.version)) + 1
-    const all: Partial<Record<FieldKey, string>> = { ...head, ...sums, docNo: `${PREFIX[type] ?? type.toUpperCase()}-${tag}-${at.slice(2, 4)}-V${version}`, date: at.slice(0, 10) }
+    // En ny version av samma dokument behåller dokumentets datum. Annars hamnar fakturan efter lastningen.
+    const prev = active.find((d) => d.type === type)
+    const all: Partial<Record<FieldKey, string>> = { ...head, ...sums, docNo: `${PREFIX[type] ?? type.toUpperCase()}-${tag}-${at.slice(2, 4)}-V${version}`, date: prev?.fields.date || at.slice(0, 10) }
     const cols = LINE_FIELDS[type]
     return {
       id: `${sid}-${type}-v${version}`, shipmentId: sid, type, version, state: 'Godkänt utkast', source: 'Skapad', createdAt: at, createdBy: by, note: DRAFT_ONLY[type]?.note ?? 'Draft created in ClearPort from the shipment details.',
