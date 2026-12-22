@@ -333,6 +333,18 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(e.shownLines(coo)?.[0].hsCode).toBeTruthy()
     expect(e.shownLines(docs[0])).toBeNull()
   })
+  it('artikelnummer som börjar likadant räknas inte som sammanslagna rader', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e, p = r.products[0]
+    const products = [{ ...p, sku: 'A-1' }, { ...p, sku: 'A-10' }], line = r.facts.lines[0]
+    const facts = { fields: r.facts.fields, lines: [{ ...line, article: 'A-1' }, { ...line, article: 'A-10' }] }
+    const docs = e.docsFromFacts('EGEN', facts, ['invoice', 'packing'], [], '2026-12-22T10:00:00', 'Test')
+    const expected = facts.lines.map((l) => ({ sku: l.article, qty: Number(l.quantity) }))
+    const net = docs[1].lines!.reduce((a, l) => a + parseFloat(l.netWeight.replace(/\s/g, '')), 0)
+    const res = e.reviewDocuments({ docs, products, required: [], expectedNet: net, expected })
+    expect(res.findings.filter((f) => f.code === 'RADER')).toEqual([])
+    const merged = docs.map((d) => ({ ...d, lines: [{ ...d.lines![0], article: 'A-1 A-10' }] }))
+    expect(e.reviewDocuments({ docs: merged, products, required: [], expectedNet: net, expected }).findings.some((f) => f.code === 'RADER')).toBe(true)
+  })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     const facts = e.factsFor(r.docs, r.ship, r.products)

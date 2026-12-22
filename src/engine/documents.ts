@@ -399,7 +399,8 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
       }
       const rows = d.lines
       rows.forEach((l, i) => {
-        const hits = products.filter((p) => l.article.toUpperCase().includes(p.sku.toUpperCase()))
+        // Hela artikelnummer räknas, så att A-1 inte hittas inuti A-10.
+        const art = l.article.toUpperCase(), hits = products.some((p) => skuOf(p.sku) === skuOf(l.article)) ? [] : products.filter((p) => new RegExp(`(^|[^A-Z0-9-])${p.sku.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Z0-9-])`).test(art))
         if (/[,;]/.test(l.article) || hits.length > 1) add(d, 'article', `${name}, rad ${i + 1}: flera artikelnummer på samma rad (${l.article}). Varje produkt ska ha en egen rad.`)
         if (rows.findIndex((x) => skuOf(x.article) === skuOf(l.article)) !== i) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} står på mer än en rad.`)
         const p = products.find((x) => skuOf(x.sku) === skuOf(l.article)), q = parseNumber(l.quantity)
