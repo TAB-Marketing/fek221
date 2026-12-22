@@ -385,6 +385,8 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
     const problems: { d: DocRecord; field: FieldKey; text: string; hard: boolean }[] = []
     const add = (d: DocRecord, field: FieldKey, text: string, hard = true) => { if (!flagged(d, field)) problems.push({ d, field, text, hard }) }
     const skuOf = (v: string) => v.trim().toUpperCase()
+    // Hela artikelnummer räknas, så att A-1 inte hittas inuti A-10.
+    const hasSku = (text: string, sku: string) => new RegExp(`(^|[^A-Z0-9-])${skuOf(sku).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Z0-9-])`).test(text.toUpperCase())
     const want = expected ?? [], multi = want.length > 1 || products.length > 1
     const checked = docs.filter((d) => LINE_FIELDS[d.type])
     for (const d of checked) {
@@ -399,8 +401,7 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
       }
       const rows = d.lines
       rows.forEach((l, i) => {
-        // Hela artikelnummer räknas, så att A-1 inte hittas inuti A-10.
-        const art = l.article.toUpperCase(), hits = products.some((p) => skuOf(p.sku) === skuOf(l.article)) ? [] : products.filter((p) => new RegExp(`(^|[^A-Z0-9-])${p.sku.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Z0-9-])`).test(art))
+        const hits = products.some((p) => skuOf(p.sku) === skuOf(l.article)) ? [] : products.filter((p) => hasSku(l.article, p.sku))
         if (/[,;]/.test(l.article) || hits.length > 1) add(d, 'article', `${name}, rad ${i + 1}: flera artikelnummer på samma rad (${l.article}). Varje produkt ska ha en egen rad.`)
         if (rows.findIndex((x) => skuOf(x.article) === skuOf(l.article)) !== i) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} står på mer än en rad.`)
         const p = products.find((x) => skuOf(x.sku) === skuOf(l.article)), q = parseNumber(l.quantity)
@@ -417,7 +418,7 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
       })
       for (const w of want) {
         const row = rows.find((l) => skuOf(l.article) === skuOf(w.sku))
-        if (!row) { if (!rows.some((l) => l.article.toUpperCase().includes(w.sku.toUpperCase()))) add(d, 'article', `${name} saknar rad för ${w.sku}, ${num(w.qty)} st enligt försändelsen.`); continue }
+        if (!row) { if (!rows.some((l) => hasSku(l.article, w.sku))) add(d, 'article', `${name} saknar rad för ${w.sku}, ${num(w.qty)} st enligt försändelsen.`); continue }
         const q = parseNumber(row.quantity)
         if (q !== null && q !== w.qty) add(d, 'quantity', `${name} anger ${num(q)} st av ${w.sku}. Försändelsen har ${num(w.qty)} st.`)
       }

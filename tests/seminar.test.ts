@@ -343,6 +343,9 @@ describe('skapa dokument ur samma uppgifter', () => {
     const net = docs[1].lines!.reduce((a, l) => a + parseFloat(l.netWeight.replace(/\s/g, '')), 0)
     const res = e.reviewDocuments({ docs, products, required: [], expectedNet: net, expected })
     expect(res.findings.filter((f) => f.code === 'RADER')).toEqual([])
+    // En saknad rad för A-1 döljs inte av raden för A-10.
+    const gone = docs.map((d) => ({ ...d, lines: [d.lines![1]] }))
+    expect(e.reviewDocuments({ docs: gone, products, required: [], expectedNet: net, expected }).findings.find((f) => f.code === 'RADER')?.what).toContain('saknar rad för A-1,')
     const merged = docs.map((d) => ({ ...d, lines: [{ ...d.lines![0], article: 'A-1 A-10' }] }))
     expect(e.reviewDocuments({ docs: merged, products, required: [], expectedNet: net, expected }).findings.some((f) => f.code === 'RADER')).toBe(true)
   })
