@@ -1,9 +1,9 @@
 export interface RoiInput { shipments: number; minutes: number; hourly: number; errorRate: number; errorCost: number; timeSaving: number; errorReduction: number; fee: number; setup: number }
-export const ROI_DEFAULT: RoiInput = { shipments: 140, minutes: 150, hourly: 420, errorRate: 8, errorCost: 3500, timeSaving: 45, errorReduction: 50, fee: 24_900, setup: 150_000 }
+export const ROI_DEFAULT: RoiInput = { shipments: 200, minutes: 15, hourly: 400, errorRate: 0, errorCost: 0, timeSaving: 100 * 10 / 15, errorReduction: 0, fee: 2_995, setup: 0 }
 export const ROI_PRESETS: { id: string; label: string; patch: Partial<RoiInput> }[] = [
   { id: 'low', label: 'Försiktigt', patch: { timeSaving: 25, errorReduction: 25 } },
   { id: 'base', label: 'Grundfall', patch: { timeSaving: ROI_DEFAULT.timeSaving, errorReduction: ROI_DEFAULT.errorReduction } },
-  { id: 'high', label: 'Optimistiskt', patch: { timeSaving: 65, errorReduction: 70 } },
+  { id: 'high', label: 'Optimistiskt', patch: { timeSaving: 80, errorReduction: 70 } },
 ]
 export function roi(i: RoiInput) {
   const hoursBefore = (i.shipments * i.minutes) / 60

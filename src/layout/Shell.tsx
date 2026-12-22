@@ -117,10 +117,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </Menu>
           </div>
         </header>
-        <main id="innehall" ref={main} tabIndex={-1} className={cls('min-h-0 flex-1 overflow-y-auto scroll-thin', s.demo.scenario !== null ? 'pb-32' : 'pb-16')}>{children}</main>
+        <main id="innehall" ref={main} tabIndex={-1} className={cls('min-h-0 flex-1 overflow-y-auto scroll-thin', s.demo.scenario !== null ? 'pb-4' : 'pb-16')}>{children}</main>
+        <DemoBar />
       </div>
-      <Assistant key={`${loc.pathname.split('/')[1]}`} />
-      <DemoPicker /><DemoBar />
+      {s.demo.scenario === null && <Assistant key={`${loc.pathname.split('/')[1]}`} />}
+      <DemoPicker />
       {task && <TaskModal onClose={() => setTask(false)} />}
       <ConfirmModal open={reset} onClose={() => setReset(false)} title="Återställ hela demon?" danger confirm="Återställ demo" text="Produkter, försändelser, dokument, uppgifter, historik och inställningar går tillbaka till ursprungsläget. Egna ändringar försvinner." onConfirm={() => { void s.reset(); nav('/') }} />
       <div aria-live="polite" className="pointer-events-none fixed top-16 right-4 z-[70] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2">{s.toasts.map((t) => <div key={t.id} className="pointer-events-auto flex animate-rise items-start gap-2.5 rounded-lg border border-line bg-white px-3.5 py-2.5 shadow-pop"><Badge tone={t.kind === 'ok' ? 'ok' : t.kind === 'fel' ? 'err' : 'info'}>{t.kind === 'ok' ? 'Klart' : t.kind === 'fel' ? 'Stopp' : 'Info'}</Badge><p className="min-w-0 flex-1">{t.text}</p><button type="button" aria-label="Stäng meddelandet" onClick={() => s.dismiss(t.id)} className="text-ink-3 hover:text-ink"><X size={15} aria-hidden /></button></div>)}</div>

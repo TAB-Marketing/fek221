@@ -37,7 +37,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 3, title: 'Automatisk ERP-granskning', text: '250 produkter importeras och kontrolleras på några sekunder.', seconds: 40,
     steps: [
-      { title: 'Importera från Dynamics 365', say: '250 nya artiklar hämtas från affärssystemet. Anslutningen är simulerad.', route: '/integrationer?system=d365', run: async () => { await s().importErp() } },
+      { title: 'Importera från Dynamics 365', say: '250 nya artiklar hämtas från affärssystemet. Anslutningen är simulerad.', route: '/produkter?kalla=Dynamics 365', run: async () => { await s().importErp() } },
       { title: 'Analysera produkterna', say: 'Varje post kontrolleras: finns koden, är den giltig och stämmer den med materialet?', route: '/produkter?kalla=Dynamics 365', run: () => s().scan('erp') },
       { title: 'Visa avvikelserna', say: '29 av 250 behöver en människa. De andra 221 klarade kontrollen.', route: '/produkter?kalla=Dynamics 365&status=avvikelser', run: () => s().closeScan() },
       { title: 'Skapa förslag', say: 'Systemet föreslår koder där underlaget räcker. Resten blir en uppgift om komplettering.', run: () => { const n = s().suggestProducts(erpIssues().filter((p) => p.material).map((p) => p.id)); s().toast(`${n} förslag väntar på granskning.`) } },
@@ -55,14 +55,14 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 5, title: 'Ekonomisk nytta', text: 'Räkna på besparingen med företagets egna siffror.', seconds: 45,
     steps: [
-      { title: 'Öppna ROI-kalkylatorn', say: 'Alla antaganden syns och går att ändra. Tid och felkostnader räknas var för sig.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
+      { title: 'Öppna ROI-kalkylatorn', say: '200 försändelser per månad. Tio minuter frigörs per kontroll, värderade till 400 kr per timme.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
       { title: 'Öka volymen', say: 'Vad händer om volymen växer till 220 försändelser i månaden?', run: () => glide('shipments', 220) },
-      { title: 'Pröva ett försiktigt fall', say: 'Även med 25 procents effekt blir nettot positivt. Raden under tabellen visar var gränsen går.', run: async () => { await Promise.all([glide('timeSaving', 25), glide('errorReduction', 25)]) } },
+      { title: 'Pröva ett försiktigt fall', say: 'Vad händer om kontrolltiden bara minskar med 25 %? Jämför tidsvärdet med licensen.', run: async () => { await Promise.all([glide('timeSaving', 25), glide('errorReduction', 25)]) } },
       { title: 'Tillbaka till grundfallet', say: 'Kalkylen är ett underlag för diskussion. Antagandena behöver prövas i en pilot.', run: async () => { await Promise.all([glide('shipments', ROI_DEFAULT.shipments), glide('timeSaving', ROI_DEFAULT.timeSaving), glide('errorReduction', ROI_DEFAULT.errorReduction)]) } },
     ],
   },
 ]
 async function glide(key: keyof RoiInput, to: number) {
   const from = s().roi[key]
-  for (let i = 1; i <= 16; i++) { s().setRoi({ [key]: Math.round(from + ((to - from) * i) / 16) }); await wait(45) }
+  for (let i = 1; i <= 16; i++) { s().setRoi({ [key]: i === 16 ? to : Math.round(from + ((to - from) * i) / 16) }); await wait(45) }
 }

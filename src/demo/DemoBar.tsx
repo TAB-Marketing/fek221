@@ -34,7 +34,7 @@ export function useStartScenario() {
   const nav = useNavigate()
   return (id: number) => {
     useStore.getState().prepareScenario(id)
-    useStore.setState({ demo: { open: false, scenario: id, step: -1, startedAt: Date.now(), busy: false }, assistantOpen: false })
+    useStore.setState({ toasts: [], demo: { open: false, scenario: id, step: -1, startedAt: Date.now(), busy: false }, assistantOpen: false })
     nav('/')
   }
 }
@@ -48,32 +48,33 @@ export function DemoBar() {
   const stop = () => patch({ scenario: null, step: 0, busy: false })
   const next = useCallback(async () => {
     const d = useStore.getState().demo, x = SCENARIOS.find((q) => q.id === d.scenario)
-    if (!x || d.busy) return
+    if (!x || d.busy || document.querySelector('[role="dialog"]')) return
     const i = d.step + 1
     if (i >= x.steps.length) return
     patch({ step: i, busy: true })
     const st = x.steps[i], token = d.startedAt
     if (st.route) { nav(st.route); await new Promise((r) => setTimeout(r, 180)) }
-    try { await st.run?.() } finally { const now = useStore.getState().demo; if (now.scenario === x.id && now.startedAt === token) patch({ busy: false }) }
+    try { if (useStore.getState().demo.startedAt === token && useStore.getState().demo.scenario === x.id) await st.run?.() } finally { const now = useStore.getState().demo; if (now.scenario === x.id && now.startedAt === token) patch({ busy: false }) }
   }, [nav])
   useEffect(() => {
     if (!sc) return
+    setSec(0)
     const t = setInterval(() => setSec(Math.floor((Date.now() - useStore.getState().demo.startedAt) / 1000)), 500)
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       if (/INPUT|TEXTAREA|SELECT/.test(el.tagName)) return
       if (e.key === 'ArrowRight') { e.preventDefault(); void next() }
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) stop()
+      if (!useStore.getState().demo.busy && e.key === 'Escape' && !document.querySelector('[role="dialog"]')) stop()
     }
     window.addEventListener('keydown', key)
     return () => { clearInterval(t); window.removeEventListener('keydown', key) }
-  }, [sc, next])
+  }, [sc, next, demo.startedAt])
   if (!sc) return null
   const last = demo.step >= sc.steps.length - 1
   const cur = demo.step < 0 ? null : sc.steps[demo.step]
   const upcoming = sc.steps[demo.step + 1]
   return (
-    <aside aria-label="Presentationsläge" className="fixed inset-x-3 bottom-3 z-[60] mx-auto max-w-4xl animate-rise rounded-xl bg-navy-900 text-white shadow-pop">
+    <aside aria-label="Presentationsläge" className="shrink-0 max-h-[34dvh] overflow-y-auto bg-navy-900 text-white shadow-pop">
       <div className="flex gap-1 px-4 pt-3" aria-hidden>{sc.steps.map((_, i) => <span key={i} className={cls('h-1 flex-1 rounded-full transition-colors', i < demo.step || (i === demo.step && !demo.busy) ? 'bg-[#7fa2ff]' : i === demo.step ? 'bg-[#7fa2ff]/55' : 'bg-white/15')} />)}</div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1 basis-72" aria-live="polite">
@@ -82,12 +83,12 @@ export function DemoBar() {
           <p className="text-[13px] text-white/75">{cur ? cur.say : `Först: ${upcoming?.title.toLowerCase()}.`}</p>
         </div>
         <div className="flex items-center gap-2">
-          <IconButton label="Starta om scenariot" icon={RotateCcw} onClick={() => start(sc.id)} className="text-white/80 hover:bg-white/10 hover:text-white" />
-          <IconButton label="Välj scenario" icon={ArrowLeft} onClick={() => patch({ scenario: null, open: true, busy: false })} className="text-white/80 hover:bg-white/10 hover:text-white" />
+          <IconButton disabled={demo.busy} label="Starta om scenariot" icon={RotateCcw} onClick={() => start(sc.id)} className="text-white/80 hover:bg-white/10 hover:text-white" />
+          <IconButton disabled={demo.busy} label="Välj scenario" icon={ArrowLeft} onClick={() => patch({ scenario: null, open: true, busy: false })} className="text-white/80 hover:bg-white/10 hover:text-white" />
           {last && !demo.busy ? (
             sc.id < SCENARIOS.length ? <Button variant="accent" onClick={() => start(sc.id + 1)}>Scenario {sc.id + 1}<ArrowRight size={16} aria-hidden /></Button> : <Button variant="accent" icon={Check} onClick={stop}>Klar</Button>
           ) : <Button variant="accent" disabled={demo.busy} onClick={() => void next()}>{demo.busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : null}{demo.busy ? 'Arbetar' : demo.step < 0 ? 'Börja' : 'Nästa'}{!demo.busy && <ArrowRight size={16} aria-hidden />}</Button>}
-          <IconButton label="Avsluta presentationsläget" icon={X} onClick={stop} className="text-white/80 hover:bg-white/10 hover:text-white" />
+          <IconButton disabled={demo.busy} label="Avsluta presentationsläget" icon={X} onClick={stop} className="text-white/80 hover:bg-white/10 hover:text-white" />
         </div>
       </div>
     </aside>

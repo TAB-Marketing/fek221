@@ -16,6 +16,8 @@ import { party } from '@/data/parties'
 import { Badge, Button, Card, ConfirmModal, Empty, Field, IconButton, Input, Menu, MenuItem, Modal, Notice, Page, Progress, Select, ShipBadge, Table, Td, Th } from '@/ui'
 import { Dropzone } from '@/ui/Dropzone'
 
+const findingLabel = (n: number) => n === 0 ? '' : n === 1 ? ' · 1 avvikelse' : ` · ${n} avvikelser`
+
 const st = () => useStore.getState()
 const ACCEPT = '.pdf,.txt,image/*,application/pdf'
 const docName = (d: DocRecord) => `${DOC[d.type].sv} v${d.version}`
@@ -74,7 +76,7 @@ export function Documents() {
       {r.phase !== 'running' && <Button icon={FileText} onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</Button>}
       <Button variant="primary" icon={r.phase === 'done' ? RefreshCw : Play} disabled={!active.length || r.phase === 'running'} onClick={() => void s.runReview()}>{r.phase === 'done' ? 'Granska igen' : 'Granska dokumenten'}</Button></>}>
       <Card className="mb-5"><div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-        <Field label="Försändelse" className="w-full sm:w-96">{(f) => <Select id={f} value={id} onChange={(e) => pick(e.target.value)}><option value={CUSTOM}>Egna dokument, utan försändelse</option>{ship && !choices.some((x) => x.id === id) && <option value={id}>{id}</option>}{choices.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.fromPlace} till {x.toPlace}{x.findings.length ? ` · ${x.findings.filter((f2) => f2.state !== 'Åtgärdad').length} avvikelser` : ''}</option>)}</Select>}</Field>
+        <Field label="Försändelse" className="w-full sm:w-96">{(f) => <Select id={f} value={id} onChange={(e) => pick(e.target.value)}><option value={CUSTOM}>Egna dokument, utan försändelse</option>{ship && !choices.some((x) => x.id === id) && <option value={id}>{id}</option>}{choices.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.fromPlace} till {x.toPlace}{findingLabel(x.findings.filter((f2) => f2.state !== 'Åtgärdad').length)}</option>)}</Select>}</Field>
         {ship ? <><div className="pb-1.5"><p className="text-xs text-ink-3">Leverantör</p><p>{party(ship.supplierId).name}</p></div><div className="pb-1.5"><p className="text-xs text-ink-3">Varor</p><p className="tnum">{num(ship.lines.reduce((a, l) => a + l.qty, 0))} st, {ship.packages} kollin</p></div><div className="flex items-center gap-3 pb-1.5"><ShipBadge s={ship.status} /><Link to={`/forsandelser/${id}`} className="font-medium text-cobalt-700 hover:underline">Öppna försändelsen</Link></div></> : <p className="max-w-xl pb-1.5 text-[13px] text-ink-3">Dina filer läses i webbläsaren och skickas ingenstans. Artikelnummer som finns i registret jämförs med registret.</p>}
       </div></Card>
 
@@ -193,7 +195,7 @@ const mark = (t?: 'err' | 'warn') => (t === 'err' ? 'bg-err-bg shadow-[0_0_0_4px
 /** Exempeldokument ritade som ett utskrivet original. Fälten kommer ur samma data som jämförelsemotorn läser. */
 function Paper({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err' | 'warn'>; focus: FieldKey | null }) {
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (focus) box.current?.querySelector(`[data-field="${focus}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [focus])
+  useEffect(() => { if (focus) box.current?.querySelector(`[data-field="${focus}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [focus])
   const have = new Set(DOC_FIELDS[d.type].filter((k) => k in d.fields))
   const V = ({ k, big }: { k: FieldKey; big?: boolean }) => <span data-field={k} title={flags.has(k) ? 'Avviker' : undefined} className={cls('inline-block rounded-sm', big && 'font-semibold', mark(flags.get(k)), focus === k && 'outline-2 outline-offset-4 outline-cobalt-600')}>{d.fields[k] || '(blank)'}</span>
   const block = (k: FieldKey, label?: string) => have.has(k) && <div key={k} className="min-w-0"><p className="text-[10.5px] tracking-wide text-[#6b7280]">{label ?? FIELD[k].en}</p><div className="mt-0.5"><V k={k} /></div></div>
