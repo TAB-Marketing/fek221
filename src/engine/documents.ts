@@ -550,7 +550,8 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
     if (l.article.trim() && facts.lines.findIndex((x) => x.article.trim().toUpperCase() === l.article.trim().toUpperCase()) !== i) out.push({ line: i, field: 'article', text: `Rad ${i + 1}: artikelnumret finns redan på en annan rad.` })
   })
   const net = facts.lines.reduce((a, l) => a + (formNumber(l.netWeight) ?? 0), 0), gross = formNumber(facts.fields.grossWeight), packs = formNumber(facts.fields.packages)
-  if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
+  if (need.has('grossWeight') && (facts.fields.grossWeight ?? '').trim() && (gross === null || gross <= 0)) out.push({ field: 'grossWeight', text: 'Bruttovikten ska vara ett tal större än noll, i kilo.' })
+  else if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
   if (need.has('packages') && (facts.fields.packages ?? '').trim() && (packs === null || packs <= 0 || !Number.isInteger(packs))) out.push({ field: 'packages', text: 'Antal kollin ska vara ett heltal större än noll.' })
   if (need.has('currency') && (facts.fields.currency ?? '').trim() && !/^[A-Za-z]{3}$/.test(facts.fields.currency!.trim())) out.push({ field: 'currency', text: 'Valutan anges med tre bokstäver, till exempel USD.' })
   return out
@@ -559,7 +560,8 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
 export function docLines(facts: Facts): DocLine[] {
   const cur = (facts.fields.currency ?? '').trim().toUpperCase()
   return facts.lines.map((l) => {
-    const q = formNumber(l.quantity) ?? 0, u = formNumber(l.unitPrice), n = formNumber(l.netWeight)
+    // Priset avrundas till det som skrivs i dokumentet innan beloppet räknas, så att raden alltid går att räkna om.
+    const q = formNumber(l.quantity) ?? 0, p = formNumber(l.unitPrice), u = p === null ? null : Math.round(p * 1e4) / 1e4, n = formNumber(l.netWeight)
     return { article: l.article.trim(), description: l.description.trim(), hsCode: l.hsCode.trim() ? fmtCode(kn8(l.hsCode)) : '', origin: l.origin.trim(), quantity: `${num(q)} pcs`, unitPrice: u === null ? '' : `${u.toFixed(Math.abs(Math.round(u * 100) - u * 100) > 1e-6 ? 4 : 2)} ${cur}`.trim(), netWeight: n === null ? '' : weight(n), amount: u === null ? '' : money(q * u) }
   })
 }

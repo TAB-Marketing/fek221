@@ -284,6 +284,15 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(e.docsFromFacts(r.ship.id, { ...facts, lines: [{ ...facts.lines[0], unitPrice: '1,234' }] }, ['invoice'], [], '2026-12-22T10:00:00', 'Test')[0].fields.total).toBe(v1[0].fields.total)
     expect(e.factProblems({ ...facts, lines: [{ ...facts.lines[0], quantity: '1.380' }] }, ['invoice']).map((p) => p.text).join()).toContain('heltal')
     expect(e.factProblems({ ...facts, lines: [{ ...facts.lines[0], quantity: '1 380' }] }, ['invoice'])).toEqual([])
+    // Ett högt pris med fler än två decimaler behåller sin precision över en ny version.
+    const hi = { ...facts, lines: [{ ...facts.lines[0], quantity: '10000', unitPrice: '25.1250' }] }
+    const h1 = e.docsFromFacts(r.ship.id, hi, ['invoice'], [], '2026-12-22T10:00:00', 'Test')
+    const h2 = e.docsFromFacts(r.ship.id, e.factsFor(h1, r.ship, r.products), ['invoice'], h1, '2026-12-22T11:00:00', 'Test')
+    expect(h1[0].lines![0].unitPrice).toContain('25.1250')
+    expect(parseFloat(h1[0].fields.total!.replace(/\s/g, ''))).toBe(251250)
+    expect(h2[0].fields.total).toBe(h1[0].fields.total)
+    // En bruttovikt som inte är ett tal stoppas.
+    expect(e.factProblems({ ...facts, fields: { ...facts.fields, grossWeight: 'abc' } }, ['invoice', 'packing']).map((p) => p.field)).toContain('grossWeight')
   })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
