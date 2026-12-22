@@ -518,6 +518,9 @@ export function factsFor(docs: DocRecord[], s?: Shipment, products: Product[] = 
   const made = createdDocs(docs).sort((x, y) => x.createdAt.localeCompare(y.createdAt))
   for (const d of made) for (const k of HEAD) if (k in d.fields) out.fields[k] = d.fields[k]
   const rows = made.filter((d) => d.lines?.length), full = rows.filter((d) => d.type === 'invoice').at(-1) ?? rows.at(-1)
+  // Skapades bara underlag finns inga synliga rader. Då gäller raderna som sparades med det senaste underlaget.
+  const kept = full ? undefined : made.filter((d) => d.facts?.length).at(-1)?.facts
+  if (kept) out.lines = kept.map((l) => ({ article: l.article, description: l.description, hsCode: l.hsCode, origin: l.origin, quantity: raw(l.quantity), unitPrice: raw(l.unitPrice), netWeight: raw(l.netWeight) }))
   if (full?.lines) {
     const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
     out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article); return { article: l.article, description: l.description, hsCode: l.hsCode || o?.hsCode || '', origin: l.origin, quantity: raw(l.quantity), unitPrice: raw(l.unitPrice || o?.unitPrice), netWeight: raw(l.netWeight || o?.netWeight) } })
@@ -584,7 +587,7 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
     const cols = LINE_FIELDS[type]
     return {
       id: `${sid}-${type}-v${version}`, shipmentId: sid, type, version, state: 'Godkänt utkast', source: 'Skapad', createdAt: at, createdBy: by, note: DRAFT_ONLY[type]?.note ?? 'Draft created in ClearPort from the shipment details.',
-      fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])), ...(cols ? { lines: lines.map((l) => ({ ...l })) } : {}),
+      fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])), ...(cols ? { lines: lines.map((l) => ({ ...l })) } : { facts: lines.map((l) => ({ ...l })) }),
     }
   })
 }

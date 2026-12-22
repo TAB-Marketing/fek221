@@ -294,6 +294,17 @@ describe('skapa dokument ur samma uppgifter', () => {
     // En bruttovikt som inte är ett tal stoppas.
     expect(e.factProblems({ ...facts, fields: { ...facts.fields, grossWeight: 'abc' } }, ['invoice', 'packing']).map((p) => p.field)).toContain('grossWeight')
   })
+  it('uppgifterna finns kvar när bara ett underlag skapas', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    const facts = { fields: r.facts.fields, lines: [{ ...r.facts.lines[0], description: 'Ändrad beskrivning', quantity: '77' }] }
+    const only = e.docsFromFacts('EGEN', facts, ['bl'], [], '2026-12-22T10:00:00', 'Test')
+    expect(only[0].lines).toBeUndefined()
+    for (const ship of [undefined, r.ship]) {
+      const back = e.factsFor(only, ship, ship ? r.products : [])
+      expect(back.lines).toHaveLength(1)
+      expect(back.lines[0]).toMatchObject({ article: facts.lines[0].article, description: 'Ändrad beskrivning', quantity: '77' })
+    }
+  })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     const facts = e.factsFor(r.docs, r.ship, r.products)
