@@ -167,12 +167,12 @@ const toBaseline = (f: Finding): Baseline => ({
   id: f.id, title: f.title, severity: f.severity, label: f.missing ? 'Dokument' : f.refs[0] ? FIELD[f.refs[0].field].sv : 'Uppgift', registry: f.registry,
   before: f.missing ? [{ source: DOC[f.missing].sv, value: 'Saknas', deviates: true }] : f.refs.map((r) => ({ source: DOC[r.type].sv, value: r.value || 'Saknas', deviates: r.deviates, type: r.type, field: r.field })),
 })
-/** Lägger till nya avvikelser i listan och fyller i eftervärden för dem som inte längre hittas. */
+/** Lägger till nya avvikelser i listan. Eftervärden läses om från de aktuella dokumenten vid varje granskning. */
 export function trackBaseline(prev: Baseline[], found: Finding[], docs: DocRecord[]): Baseline[] {
   const base = prev.map((b) => (found.some((f) => f.id === b.id) ? { ...b, after: undefined } : b))
   for (const f of found) if (!base.some((b) => b.id === f.id)) base.push(toBaseline(f))
   return base.map((b) => {
-    if (b.after || found.some((f) => f.id === b.id)) return b
+    if (found.some((f) => f.id === b.id)) return b
     const seen = new Set<string>(), after: NonNullable<Baseline['after']> = []
     for (const x of b.before) {
       if (!x.type || !x.field) { after.push({ source: x.source, value: 'Finns' }); continue }

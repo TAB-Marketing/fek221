@@ -166,3 +166,17 @@ describe('granskningens anmärkningar', () => {
     expect(s().classify.assumed).toContain(second)
   }, 20000)
 })
+
+describe('eftervärden i granskningsresultatet', () => {
+  it('visar den senaste versionens värde när ett rättat dokument ersätts igen', async () => {
+    const { trackBaseline } = await import('@/store/store')
+    const doc = (version: number, value: string) => ({ type: 'invoice', version, fields: { description: value } }) as never
+    const first = [{ id: 'a', title: 'T', severity: 'Kritisk', label: 'Varubeskrivning', before: [{ source: 'Handelsfaktura', value: 'Stol', deviates: true, type: 'invoice', field: 'description' }] }] as never
+    const v2 = trackBaseline(first, [], [doc(2, 'Kontorsstol av stål')])
+    expect(v2[0].after?.[0].value).toBe('Kontorsstol av stål')
+    const v3 = trackBaseline(v2, [], [doc(3, 'Kontorsstol av stål, stoppad')])
+    expect(v3[0].after?.[0]).toMatchObject({ value: 'Kontorsstol av stål, stoppad' })
+    expect(v3[0].after?.[0].source).toContain('v3')
+    expect(v3[0].before[0].value).toBe('Stol')
+  })
+})
