@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -38,7 +38,7 @@ export function Documents() {
   // Ett valt fel öppnar det dokument som avviker
   useEffect(() => { const ref = sel?.refs.find((x) => x.deviates) ?? sel?.refs[0]; if (ref) setDocId(ref.docId) }, [sel?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (to: string) => { setDocId(null); setQs({ forsandelse: to }, { replace: true }) }
-  const missing = ship ? requiredDocs(ship).filter((t) => !active.some((d) => d.type === t)) : []
+  const missing = ship ? missingDocs(requiredDocs(ship), active) : []
   const open = shown.filter((f) => f.state !== 'Åtgärdad'), demoFix = !!ship && docs.some((d) => d.source === 'Demo') && open.some((f) => f.fix.length > 0)
   // Före en ny granskning visas läget från den förra. Efter granskningen visas det nya.
   const known = ship?.reviewed || r.phase === 'done' ? findings : []
@@ -100,7 +100,7 @@ export function Documents() {
           <ul className="px-2 pb-2">
             {docs.map((d) => { const bad = open.some((f) => f.refs.some((x) => x.docId === d.id && x.deviates)), old = !active.includes(d) && d.state !== 'Utkast'
               return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{docTitle(d).sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{sel?.refs.some((x) => x.docId === d.id) ? <span className="mt-0.5 shrink-0 rounded bg-cobalt-600 px-1.5 text-xs leading-[18px] font-medium text-on-accent">Berörs</span> : bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
-            {missing.map((t) => <li key={t} className="flex items-center gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="text-warn" aria-hidden /><span>{DOC[t].sv}<span className="block text-xs text-warn">Saknas</span></span></li>)}
+            {missing.map((t) => <li key={t} className="flex items-center gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="text-warn" aria-hidden /><span>{DOC[t].sv}<span className="block text-xs text-warn">{active.some((d) => d.type === t) ? 'Utfärdat dokument saknas' : 'Saknas'}</span></span></li>)}
           </ul>
           <div className="border-t border-line p-3"><Dropzone compact multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Ladda upp dokument" sub="PDF, bild eller text. Flera åt gången." />
             {docs.some((d) => d.source === 'Demo') && <div className="mt-2 flex flex-col items-start gap-0.5"><Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('original')}>Original som PDF (zip)</Button>{demoFix && <Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('corrected')}>Rättade som PDF (zip)</Button>}</div>}</div>
@@ -204,7 +204,7 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
 /** Skapa dokument: uppgifterna anges en gång, en rad per produkt, och varje dokument byggs ur samma källa. */
 function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onCreate: (facts: Facts, types: DocType[]) => void }) {
   const register = useStore((x) => x.products)
-  const offered = useMemo(() => creatable(ship), [ship]), had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs]), again = had.length > 0
+  const offered = useMemo(() => creatable(ship, docs), [ship, docs]), had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs]), again = had.length > 0
   const [facts, setFacts] = useState<Facts>(() => factsFor(docs, ship, products))
   const [types, setTypes] = useState<DocType[]>(() => (had.length ? offered.filter((t) => had.includes(t)) : offered))
   const [tried, setTried] = useState(false)

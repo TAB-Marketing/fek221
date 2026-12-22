@@ -189,12 +189,15 @@ describe('skapa dokument ur samma uppgifter', () => {
     const docs = e.docsFromFacts(ship.id, facts, types, [], '2026-12-22T10:00:00', 'Test')
     const expected = ship.lines.map((l, i) => ({ sku: products[i].sku, qty: l.qty }))
     const res = e.reviewDocuments({ docs: e.activeDocs(docs), products, required: types, expectedNet: e.weightOf(ship, products), expected })
-    return { e, ship, products, types, facts, problems, docs, expected, res }
+    // Underlagen räknas inte som utfärdade dokument: de ger en varning om saknat dokument och inget annat.
+    const drafts = types.filter((t) => t in e.DRAFT_ONLY), other = res.findings.filter((f) => !(f.code === 'SAKNAT_DOKUMENT' && drafts.includes(f.missing!)))
+    return { e, ship, products, types, facts, problems, docs, expected, res, drafts, other }
   }
   it('ger exempelförsändelsen dokument utan avvikelser', async () => {
     const r = await run(DEMO_SHIPMENT)
     expect(r.problems).toEqual([])
-    expect(r.res.findings).toEqual([])
+    expect(r.other).toEqual([])
+    expect(r.res.findings.map((f) => f.missing)).toEqual(r.drafts)
   })
   it('ger varje produkt en egen rad med eget antal i varje försändelse', async () => {
     const e = await eng()
@@ -212,7 +215,8 @@ describe('skapa dokument ur samma uppgifter', () => {
       }
       const inv = r.docs.find((d) => d.type === 'invoice')!
       expect(inv.fields.total).toBe(e.totalsOf(inv.lines!, inv.fields.currency).total)
-      expect(r.res.findings.map((f) => `${ship.id} ${f.code}: ${f.what}`)).toEqual([])
+      expect(r.other.map((f) => `${ship.id} ${f.code}: ${f.what}`)).toEqual([])
+      expect(r.res.findings.length).toBe(r.drafts.length)
     }
     expect(multi).toBeGreaterThan(20); expect(exports).toBeGreaterThan(5); expect(made).toBeGreaterThan(100)
     expect([...kinds].sort()).toEqual(['bl', 'cmr', 'coo', 'invoice', 'packing'])
@@ -249,6 +253,19 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(b[0].code).toBe('RADER'); expect(b[0].what).toContain(r.expected[0].sku)
     // Rad som inte hör till försändelsen
     expect(review(r.docs.map((d) => (d === pack ? { ...pack, lines: [...pack.lines!, { ...pack.lines![0], article: 'XX-1' }] } : d)))[0].what).toContain('XX-1')
+  })
+  it('ett underlag räknas inte som utfärdat dokument och ersätter inte ett uppladdat', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e, draft = r.docs.find((d) => d.type === 'bl')!
+    expect(e.isInstruction(draft)).toBe(true)
+    expect(e.missingDocs(r.types, e.activeDocs(r.docs))).toEqual(r.drafts)
+    expect(r.res.findings.find((f) => f.missing === 'bl')!.what).toContain('bara underlaget')
+    // Det utfärdade dokumentet gäller, oavsett vilket som kom först.
+    const issued = { ...draft, id: 'bl-utfardat', source: 'Uppladdad' as const, version: 1, state: 'Original' as const }
+    const later = e.docsFromFacts(r.ship.id, r.facts, ['bl'], [...r.docs, issued], '2026-12-22T12:00:00', 'Test')
+    for (const set of [[...r.docs, issued], [issued, ...r.docs], [...r.docs, issued, ...later]]) expect(e.activeDocs(set).find((d) => d.type === 'bl')!.id).toBe('bl-utfardat')
+    expect(e.missingDocs(['bl'], e.activeDocs([...r.docs, issued]))).toEqual([])
+    expect(e.creatable(r.ship, [...r.docs, issued])).not.toContain('bl')
+    expect(e.creatable(r.ship, r.docs)).toContain('bl')
   })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e

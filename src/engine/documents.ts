@@ -176,11 +176,17 @@ export function buildDocs(s: Shipment, products: Product[], clean = false): DocR
 }
 
 /** Senaste gällande version per dokumenttyp. Ej godkända utkast räknas inte in i granskningen. */
+/** Underlag som ClearPort skapat för ett dokument som någon annan utfärdar. Det är inte det utfärdade dokumentet. */
+export const isInstruction = (d: Pick<DocRecord, 'type' | 'source'>) => d.source === 'Skapad' && d.type in DRAFT_ONLY
+/** Dokument som krävs men saknas. Ett underlag räknas inte som det utfärdade dokumentet. */
+export const missingDocs = (required: DocType[], active: DocRecord[]) => required.filter((t) => !active.some((d) => d.type === t && !isInstruction(d)))
 export function activeDocs(docs: DocRecord[]): DocRecord[] {
   const out = new Map<string, DocRecord>()
   for (const d of docs) {
     if (d.state === 'Utkast') continue
     const prev = out.get(d.type)
+    // Ett underlag som skapats här ersätter aldrig ett dokument som någon annan har utfärdat.
+    if (prev && isInstruction(d) !== isInstruction(prev)) { if (isInstruction(prev)) out.set(d.type, d); continue }
     if (!prev || d.version >= prev.version) out.set(d.type, d)
   }
   return DOC_TYPES.flatMap((t) => out.get(t) ?? [])
@@ -357,9 +363,9 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
     if (!ok) findings.push({ id: 'DATUM', code: 'DATUM', severity: 'Varning', title: 'Fakturadatum ligger efter lastning', what: `Fakturan är daterad ${inv.fields.date}, transportdokumentet ${transport.fields.date}.`, refs: [ref(inv, 'date', true), ref(transport, 'date', false)], consequence: 'Datumföljden kan ifrågasättas vid kontroll.', recommendation: 'Kontrollera om fakturan har ersatts.', fix: [], state: 'Öppen' })
   }
   for (const t of required) {
-    const ok = !!by(t)
-    checks.push({ key: `req-${t}`, label: `${DOC[t].sv} finns`, group: 'Mot regler', values: ok ? { [t]: 'Finns' } : {}, status: ok ? 'Godkänd' : 'Varning', finding: ok ? undefined : 'SAKNAT_DOKUMENT' })
-    if (!ok) findings.push({ id: `SAKNAT_DOKUMENT-${t}`, code: 'SAKNAT_DOKUMENT', severity: 'Varning', title: `${DOC[t].sv} saknas`, what: `Försändelsens dokumentlista kräver ${DOC[t].sv.toLowerCase()}, men inget sådant dokument finns uppladdat.`, refs: [], missing: t, consequence: 'Försändelsen kan bli stående tills dokumentet finns.', recommendation: `Begär ${DOC[t].sv.toLowerCase()} från leverantören.`, fix: [], state: 'Öppen' })
+    const doc = by(t), draft = !!doc && isInstruction(doc), ok = !!doc && !draft
+    checks.push({ key: `req-${t}`, label: `${DOC[t].sv} finns`, group: 'Mot regler', values: ok ? { [t]: 'Finns' } : draft ? { [t]: 'Endast underlag' } : {}, status: ok ? 'Godkänd' : 'Varning', finding: ok ? undefined : 'SAKNAT_DOKUMENT' })
+    if (!ok) findings.push({ id: `SAKNAT_DOKUMENT-${t}`, code: 'SAKNAT_DOKUMENT', severity: 'Varning', title: `${DOC[t].sv} saknas`, what: draft ? `Försändelsens dokumentlista kräver ${DOC[t].sv.toLowerCase()}. Här finns bara underlaget som skapats i ClearPort, inte dokumentet som utfärdas av någon annan.` : `Försändelsens dokumentlista kräver ${DOC[t].sv.toLowerCase()}, men inget sådant dokument finns uppladdat.`, refs: [], missing: t, consequence: 'Försändelsen kan bli stående tills dokumentet finns.', recommendation: draft ? `Skicka underlaget till den som utfärdar dokumentet och ladda upp ${DOC[t].sv.toLowerCase()} när det kommer.` : `Begär ${DOC[t].sv.toLowerCase()} från leverantören.`, fix: [], state: 'Öppen' })
   }
   // --- Rad för rad ---
   // Huvudets summor räcker inte: två produkter kan slås ihop till en rad utan att någon summa ändras.
@@ -488,7 +494,10 @@ export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; def: 
 }
 export const docTitle = (d: Pick<DocRecord, 'type' | 'source'>) => (d.source === 'Skapad' && DRAFT_ONLY[d.type]) || DOC[d.type]
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
-export const creatable = (s?: Shipment): DocType[] => (s ? requiredDocs(s).filter((t) => t !== 'spec') : ['invoice', 'packing', 'bl'])
+export const creatable = (s?: Shipment, docs: DocRecord[] = []): DocType[] => {
+  const issued = new Set(activeDocs(docs).filter((d) => d.type in DRAFT_ONLY && !isInstruction(d)).map((d) => d.type))
+  return (s ? requiredDocs(s).filter((t) => t !== 'spec') : (['invoice', 'packing', 'bl'] as DocType[])).filter((t) => !issued.has(t))
+}
 /** Gällande dokument som skapats i ClearPort. De uppdateras alltid tillsammans. */
 export const createdDocs = (docs: DocRecord[]) => activeDocs(docs).filter((d) => d.source === 'Skapad')
 const raw = (v?: string) => { const n = parseNumber(v); return n === null ? '' : String(n) }

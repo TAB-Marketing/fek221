@@ -9,7 +9,7 @@ import { type Integration, seedAudit, seedComments, seedIntegrations, seedNotifi
 import type { AuditEntry, Baseline, Check, Comment, DocRecord, DocType, FieldKey, Finding, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
 import { type Answers, type Classification, detectAnswers, type Profile } from '@/engine/classify'
 import { profileFor } from '@/engine/profiles'
-import { activeDocs, buildDocs, correctedVersion, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
+import { activeDocs, buildDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
 import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { DEMO_TODAY, nowIso } from '@/lib/date'
@@ -462,7 +462,8 @@ export const useStore = create<State>()((set, get) => {
     createDocs: async (sid, facts, types) => {
       if (!types.length || !get().guard('dokument') || !get().guard('godkänna')) return
       // Dokument som redan skapats här följer alltid med, annars skulle de kunna skilja sig från de nya.
-      const docs = get().docsOf(sid), all = [...new Set([...createdDocs(docs).map((d) => d.type), ...types])]
+      const docs = get().docsOf(sid), can = creatable(get().shipment(sid), docs), all = [...new Set([...createdDocs(docs).map((d) => d.type), ...types.filter((t) => can.includes(t))])]
+      if (!all.length) return
       const next = docsFromFacts(sid, facts, all, docs, nowIso(), get().userName()), again = docs.some((d) => d.source === 'Skapad')
       set({ docs: { ...get().docs, [sid]: [...docs, ...next] } })
       get().log({ area: 'Dokument', action: again ? 'Dokument uppdaterade ur samma uppgifter' : 'Dokument skapade ur samma uppgifter', object: sid === CUSTOM ? 'Egna dokument' : sid, link: `/dokument?forsandelse=${sid}`, after: `${next.length} dokument`, docs: next.map((d) => `${docTitle(d).sv} v${d.version}`), decision: 'Godkänd av människa' })
