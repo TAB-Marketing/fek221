@@ -21,9 +21,11 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
   let y = 38
   for (const k of DOC_FIELDS[doc.type]) {
     if (!f[k]) continue
-    d.setFont('helvetica', 'bold').setFontSize(9.5).text(`${FIELD[k].en}:`, 18, y)
-    const lines = d.setFont('helvetica', 'normal').splitTextToSize(t(f[k]!), 118) as string[]
-    d.text(lines, 72, y)
+    const lines = d.setFont('helvetica', 'normal').setFontSize(9.5).splitTextToSize(t(f[k]!), 118) as string[]
+    // Långa uppgifter får inte hamna utanför sidan
+    if (y + 5 * lines.length > 280) { d.addPage(); y = 20 }
+    d.setFont('helvetica', 'bold').text(`${FIELD[k].en}:`, 18, y)
+    d.setFont('helvetica', 'normal').text(lines, 72, y)
     y += 5 * lines.length + 3.5
     d.setDrawColor(228).line(18, y - 4.6, 192, y - 4.6)
   }
@@ -31,6 +33,7 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
   const cols = LINE_FIELDS[doc.type]
   const shown = shownLines(doc)
   if (cols && shown) {
+    if (y + 14 > 280) { d.addPage(); y = 20 }
     d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3))
     shown.forEach((l, i) => {
       const rows = d.setFont('helvetica', 'normal').setFontSize(8.5).splitTextToSize(t(`${i + 1}. ${cols.map((k) => `${LINE_LABEL[k]}: ${l[k] || '-'}`).join(' | ')}`), 174) as string[]
@@ -38,7 +41,7 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
       d.text(rows, 18, (y += 5.5)); y += 4.2 * (rows.length - 1)
     })
   }
-  if (doc.source === 'Skapad' && doc.note) d.setFont('helvetica', 'italic').setFontSize(8.5).text(d.splitTextToSize(t(doc.note), 174) as string[], 18, Math.min(y + 10, 278))
+  if (doc.source === 'Skapad' && doc.note) d.setFont('helvetica', 'italic').setFontSize(8.5).text(d.splitTextToSize(t(doc.note), 174) as string[], 18, y + 10 > 278 ? (d.addPage(), 20) : y + 10)
   foot(d, `ClearPort demo. Fictitious parties and goods. Version ${doc.version}.`)
   return d.output('blob')
 }

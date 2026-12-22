@@ -311,6 +311,13 @@ describe('skapa dokument ur samma uppgifter', () => {
     const docs = e.docsFromFacts(r.ship.id, facts, ['invoice', 'coo'], [], '2026-12-22T10:00:00', 'Test')
     expect(docs[0].fields.grossWeight!.replace(/\s/g, '')).toBe('7300.5kg')
     expect(docs[0].fields.packages).toMatch(/^12 pallets$/)
+    // En liten vikt blir inte noll, och en för liten vikt stoppas.
+    const small = { fields: { ...facts.fields, grossWeight: '0.05' }, lines: [{ ...facts.lines[0], netWeight: '0.04' }] }
+    expect(e.factProblems(small, ['invoice', 'packing'])).toEqual([])
+    const sd = e.docsFromFacts(r.ship.id, small, ['invoice', 'packing'], [], '2026-12-22T10:00:00', 'Test')
+    expect(sd[0].fields.netWeight).toBe('0.04 kg')
+    expect(e.factsFor(sd, r.ship, r.products).lines[0].netWeight).toBe('0.04')
+    expect(e.factProblems({ ...small, lines: [{ ...small.lines[0], netWeight: '0.004' }] }, ['invoice', 'packing']).map((p) => p.field)).toContain('netWeight')
     const coo = docs.find((d) => d.type === 'coo')!
     expect(e.shownLines(coo)?.[0].hsCode).toBeTruthy()
     expect(e.shownLines(docs[0])).toBeNull()

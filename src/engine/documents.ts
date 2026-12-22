@@ -91,7 +91,8 @@ export const LINE_FIELDS: Partial<Record<DocType, (keyof DocLine)[]>> = {
 export const LINE_LABEL: Record<keyof DocLine, string> = { article: 'Article No', description: 'Description of goods', hsCode: 'HS code', origin: 'Country of origin', quantity: 'Quantity', unitPrice: 'Unit price', netWeight: 'Net weight', amount: 'Amount' }
 const money = (n: number) => { const [i, d] = n.toFixed(2).split('.'); return `${num(Number(i))}.${d}` }
 /** Vikt som den skrivs i ett engelskt dokument: en decimal med punkt när det behövs. */
-const weight = (n: number) => { const r = Math.round(n * 10) / 10; return `${Number.isInteger(r) ? num(r) : `${num(Math.floor(r))}.${Math.round((r - Math.floor(r)) * 10)}`} kg` }
+/** Vikt med en decimal. Under ett kilo behålls två decimaler, så att en liten vikt inte blir noll. */
+const weight = (n: number) => { if (n > 0 && n < 1 && Math.abs(Math.round(n * 10) / 10 - n) > 1e-9) return `${n.toFixed(2)} kg`; const r = Math.round(n * 10) / 10; return `${Number.isInteger(r) ? num(r) : `${num(Math.floor(r))}.${Math.round((r - Math.floor(r)) * 10)}`} kg` }
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))]
 /** Kollin anges som pallar när godset är tungt nog för det, annars som kartonger. */
 const packUnit = (net: number, packages: number) => (packages > 0 && net / packages < 60 ? 'cartons' : 'pallets')
@@ -556,6 +557,7 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
         const n = formNumber(v)
         if (n === null || n <= 0) out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} ska vara ett tal större än noll.` })
         else if (k === 'quantity' && !Number.isInteger(n)) out.push({ line: i, field: k, text: `Rad ${i + 1}: antal ska vara ett heltal.` })
+        else if (k === 'netWeight' && n < 0.01) out.push({ line: i, field: k, text: `Rad ${i + 1}: nettovikten ska vara minst 0,01 kg.` })
       }
       if (k === 'article' && /[,;]/.test(v)) out.push({ line: i, field: k, text: `Rad ${i + 1}: ett artikelnummer per rad. Lägg varje produkt på en egen rad.` })
       if (k === 'hsCode' && kn8(v).length < 6) out.push({ line: i, field: k, text: `Rad ${i + 1}: varukoden ska ha minst sex siffror.` })
@@ -563,7 +565,7 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
     if (l.article.trim() && facts.lines.findIndex((x) => x.article.trim().toUpperCase() === l.article.trim().toUpperCase()) !== i) out.push({ line: i, field: 'article', text: `Rad ${i + 1}: artikelnumret finns redan på en annan rad.` })
   })
   const net = facts.lines.reduce((a, l) => a + (formNumber(l.netWeight) ?? 0), 0), gross = formNumber(facts.fields.grossWeight), packs = formNumber(facts.fields.packages)
-  if (need.has('grossWeight') && (facts.fields.grossWeight ?? '').trim() && (gross === null || gross <= 0)) out.push({ field: 'grossWeight', text: 'Bruttovikten ska vara ett tal större än noll, i kilo.' })
+  if (need.has('grossWeight') && (facts.fields.grossWeight ?? '').trim() && (gross === null || gross < 0.01)) out.push({ field: 'grossWeight', text: 'Bruttovikten ska vara ett tal på minst 0,01, i kilo.' })
   else if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
   if (need.has('packages') && (facts.fields.packages ?? '').trim() && (packs === null || packs <= 0 || !Number.isInteger(packs))) out.push({ field: 'packages', text: 'Antal kollin ska vara ett heltal större än noll.' })
   if (need.has('currency') && (facts.fields.currency ?? '').trim() && !/^[A-Za-z]{3}$/.test(facts.fields.currency!.trim())) out.push({ field: 'currency', text: 'Valutan anges med tre bokstäver, till exempel USD.' })
