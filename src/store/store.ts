@@ -406,7 +406,8 @@ export const useStore = create<State>()((set, get) => {
       const docs = activeDocs(st.docsOf(id))
       if (!docs.length) return st.toast('Ladda upp minst ett dokument först.', 'fel')
       const s = st.shipment(id)
-      const before = st.review.previous ?? (s?.reviewed ? openFindings(s).length : null)
+      /* Egna dokument räknas som granskade när de har ett tidigare resultat, så att en ny körning inte räknas som en ny försändelse. */
+      const before = st.review.previous ?? (s ? (s.reviewed ? openFindings(s).length : null) : st.baselines[id] ? st.customFindings.length : null)
       set({ review: { ...st.review, phase: 'running', step: 0, selected: null, previous: before } })
       for (let i = 0; i < REVIEW_STEPS.length; i++) { set({ review: { ...get().review, step: i } }); await wait(fast ? 90 : 520); if (run !== lock.review) return }
       let products: Product[]
