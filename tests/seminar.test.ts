@@ -205,3 +205,19 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(docTitle(act.find((d) => d.type === 'invoice')!).en).toBe('COMMERCIAL INVOICE')
   })
 })
+
+describe('skapade dokument hålls ihop', () => {
+  it('förifyller med den senast skapade versionens värde', async () => {
+    const { docsFromFacts, factsFor } = await import('@/engine/documents')
+    const v1 = docsFromFacts('X', { description: 'A' }, ['invoice', 'packing', 'bl'], [], '2026-12-22T10:00:00', 'Test')
+    const v2 = docsFromFacts('X', { description: 'B' }, ['invoice'], v1, '2026-12-22T11:00:00', 'Test')
+    expect(factsFor([...v1, ...v2]).description).toBe('B')
+  })
+  it('uppdaterar alla redan skapade dokument även när färre väljs', async () => {
+    const { activeDocs } = await import('@/engine/documents')
+    await s().createDocs('EGEN', { description: 'A' }, ['invoice', 'packing', 'bl'])
+    await s().createDocs('EGEN', { description: 'B' }, ['invoice'])
+    const act = activeDocs(s().docsOf('EGEN'))
+    expect(act.map((d) => [d.type, d.version, d.fields.description])).toEqual([['invoice', 2, 'B'], ['packing', 2, 'B'], ['bl', 2, 'B']])
+  }, 20000)
+})

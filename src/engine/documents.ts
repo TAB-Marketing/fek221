@@ -372,11 +372,14 @@ export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; note:
 export const docTitle = (d: Pick<DocRecord, 'type' | 'source'>) => (d.source === 'Skapad' && DRAFT_ONLY[d.type]) || DOC[d.type]
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
 export const creatable = (s?: Shipment): DocType[] => (s ? requiredDocs(s).filter((t) => t !== 'spec') : ['invoice', 'packing', 'bl'])
+/** Gällande dokument som skapats i ClearPort. De uppdateras alltid tillsammans. */
+export const createdDocs = (docs: DocRecord[]) => activeDocs(docs).filter((d) => d.source === 'Skapad')
 /** Förifyllda uppgifter: det som redan skapats i ClearPort, annars försändelsen och produktregistret. */
 export function factsFor(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
   const out: Facts = {}
   if (s) for (const d of buildDocs(s, products, true)) for (const [k, v] of Object.entries(d.fields)) if (v && k !== 'docNo' && k !== 'date') out[k as FieldKey] ??= v
-  for (const d of activeDocs(docs).filter((x) => x.source === 'Skapad')) for (const [k, v] of Object.entries(d.fields)) if (k !== 'docNo' && k !== 'date') out[k as FieldKey] = v
+  // Äldst först, så att den senast skapade versionen avgör om värdena skulle skilja sig.
+  for (const d of createdDocs(docs).sort((x, y) => x.createdAt.localeCompare(y.createdAt))) for (const [k, v] of Object.entries(d.fields)) if (k !== 'docNo' && k !== 'date') out[k as FieldKey] = v
   return out
 }
 /** Fält som behövs för de valda dokumenten och som saknar värde. */

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docTitle, DRAFT_ONLY, FACT_GROUPS, factsFor, FIELD, locationOf, missingFacts, requiredDocs, unifyPlan, unifyValues, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docTitle, DRAFT_ONLY, FACT_GROUPS, factsFor, FIELD, locationOf, missingFacts, requiredDocs, unifyPlan, unifyValues, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -204,7 +204,8 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
 function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onCreate: (facts: Facts, types: DocType[]) => void }) {
   const offered = useMemo(() => creatable(ship), [ship]), again = docs.some((d) => d.source === 'Skapad')
   const [facts, setFacts] = useState<Facts>(() => factsFor(docs, ship, products))
-  const [types, setTypes] = useState<DocType[]>(() => { const had = activeDocs(docs).filter((d) => d.source === 'Skapad').map((d) => d.type); return had.length ? offered.filter((t) => had.includes(t)) : offered })
+  const had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs])
+  const [types, setTypes] = useState<DocType[]>(() => (had.length ? offered.filter((t) => had.includes(t)) : offered))
   const [tried, setTried] = useState(false)
   const need = new Set(types.flatMap((t) => DOC_FIELDS[t])), missing = missingFacts(facts, types)
   const replaces = types.filter((t) => docs.some((d) => d.type === t && d.source !== 'Skapad'))
@@ -213,7 +214,7 @@ function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipm
     <Modal open wide onClose={onClose} title={again ? 'Ändra uppgifterna' : 'Skapa dokumenten ur samma uppgifter'} sub={again ? 'En ändring ger en ny version av alla valda dokument.' : 'Du anger varje uppgift en gång. Alla dokument får exakt samma värde.'} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" icon={FilePen} onClick={submit}>{again ? 'Skapa ny version' : 'Skapa'} av {types.length} dokument</Button></>}>
       <div className="space-y-5" data-testid="skapa-dokument">
         <fieldset><legend className="mb-2 font-medium">Dokument som ska skapas</legend>
-          <ul className="grid gap-2 sm:grid-cols-2">{offered.map((t) => <li key={t} className="rounded-lg border border-line px-3 py-2"><Checkbox checked={types.includes(t)} onChange={(v) => setTypes(v ? offered.filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} label={DRAFT_ONLY[t]?.sv ?? DOC[t].sv} />{DRAFT_ONLY[t] && <p className="mt-0.5 pl-6 text-xs text-ink-3">Endast underlag. Utfärdas av någon annan.</p>}</li>)}</ul>
+          <ul className="grid gap-2 sm:grid-cols-2">{offered.map((t) => <li key={t} className="rounded-lg border border-line px-3 py-2"><Checkbox checked={types.includes(t)} onChange={(v) => setTypes(v ? offered.filter((x) => x === t || types.includes(x)) : types.filter((x) => x !== t))} label={DRAFT_ONLY[t]?.sv ?? DOC[t].sv} disabled={had.includes(t)} />{(DRAFT_ONLY[t] || had.includes(t)) && <p className="mt-0.5 pl-6 text-xs text-ink-3">{had.includes(t) ? 'Redan skapat. Uppdateras alltid tillsammans med de andra.' : 'Endast underlag. Utfärdas av någon annan.'}</p>}</li>)}</ul>
           {tried && !types.length && <p className="mt-2 text-[13px] text-err" role="alert">Välj minst ett dokument.</p>}
         </fieldset>
         {ship && !again && <Notice>Uppgifterna är hämtade från försändelsen {ship.id} och produktregistret. Kontrollera dem innan du skapar dokumenten.</Notice>}
