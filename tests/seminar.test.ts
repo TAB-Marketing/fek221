@@ -270,6 +270,21 @@ describe('skapa dokument ur samma uppgifter', () => {
     const old = { ...r.docs.find((d) => d.type === 'invoice')!, fields: { ...r.docs.find((d) => d.type === 'invoice')!.fields, date: '2026-11-30' } }
     expect(e.docsFromFacts(r.ship.id, r.facts, ['invoice'], [old], '2026-12-22T12:00:00', 'Test')[0].fields.date).toBe('2026-11-30')
   })
+  it('ett pris med tre decimaler läses inte som tusental och håller över en ny version', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    const facts = { fields: r.facts.fields, lines: [{ ...r.facts.lines[0], quantity: '10', unitPrice: '1.2340' }] }
+    const v1 = e.docsFromFacts(r.ship.id, facts, ['invoice'], [], '2026-12-22T10:00:00', 'Test')
+    expect(parseFloat(v1[0].fields.total!)).toBe(12.34)
+    const again = e.factsFor(v1, r.ship, r.products)
+    expect(again.lines[0].unitPrice).toBe('1.234')
+    const v2 = e.docsFromFacts(r.ship.id, again, ['invoice'], v1, '2026-12-22T11:00:00', 'Test')
+    expect(v2[0].fields.total).toBe(v1[0].fields.total)
+    expect(v2[0].lines![0].unitPrice).toBe(v1[0].lines![0].unitPrice)
+    // Svenskt decimalkomma ger samma värde. Antal med decimaler stoppas.
+    expect(e.docsFromFacts(r.ship.id, { ...facts, lines: [{ ...facts.lines[0], unitPrice: '1,234' }] }, ['invoice'], [], '2026-12-22T10:00:00', 'Test')[0].fields.total).toBe(v1[0].fields.total)
+    expect(e.factProblems({ ...facts, lines: [{ ...facts.lines[0], quantity: '1.380' }] }, ['invoice']).map((p) => p.text).join()).toContain('heltal')
+    expect(e.factProblems({ ...facts, lines: [{ ...facts.lines[0], quantity: '1 380' }] }, ['invoice'])).toEqual([])
+  })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     const facts = e.factsFor(r.docs, r.ship, r.products)

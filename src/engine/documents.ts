@@ -1,5 +1,5 @@
 import { addDays, DEMO_TODAY } from '@/lib/date'
-import { code as fmtCode, num, parseNumber } from '@/lib/format'
+import { code as fmtCode, formNumber, num, parseNumber } from '@/lib/format'
 import { COUNTRIES, country, countryFromText, isEu, kn8, tariff } from '@/data/nomenclature'
 import { party } from '@/data/parties'
 import { FAMILY } from '@/data/products'
@@ -540,7 +540,7 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
       const v = l[k].trim()
       if (!v) { out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} saknas.` }); continue }
       if (k === 'quantity' || k === 'unitPrice' || k === 'netWeight') {
-        const n = parseNumber(v)
+        const n = formNumber(v)
         if (n === null || n <= 0) out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} ska vara ett tal större än noll.` })
         else if (k === 'quantity' && !Number.isInteger(n)) out.push({ line: i, field: k, text: `Rad ${i + 1}: antal ska vara ett heltal.` })
       }
@@ -549,7 +549,7 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
     }
     if (l.article.trim() && facts.lines.findIndex((x) => x.article.trim().toUpperCase() === l.article.trim().toUpperCase()) !== i) out.push({ line: i, field: 'article', text: `Rad ${i + 1}: artikelnumret finns redan på en annan rad.` })
   })
-  const net = facts.lines.reduce((a, l) => a + (parseNumber(l.netWeight) ?? 0), 0), gross = parseNumber(facts.fields.grossWeight), packs = parseNumber(facts.fields.packages)
+  const net = facts.lines.reduce((a, l) => a + (formNumber(l.netWeight) ?? 0), 0), gross = formNumber(facts.fields.grossWeight), packs = formNumber(facts.fields.packages)
   if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
   if (need.has('packages') && (facts.fields.packages ?? '').trim() && (packs === null || packs <= 0 || !Number.isInteger(packs))) out.push({ field: 'packages', text: 'Antal kollin ska vara ett heltal större än noll.' })
   if (need.has('currency') && (facts.fields.currency ?? '').trim() && !/^[A-Za-z]{3}$/.test(facts.fields.currency!.trim())) out.push({ field: 'currency', text: 'Valutan anges med tre bokstäver, till exempel USD.' })
@@ -559,8 +559,8 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
 export function docLines(facts: Facts): DocLine[] {
   const cur = (facts.fields.currency ?? '').trim().toUpperCase()
   return facts.lines.map((l) => {
-    const q = parseNumber(l.quantity) ?? 0, u = parseNumber(l.unitPrice), n = parseNumber(l.netWeight)
-    return { article: l.article.trim(), description: l.description.trim(), hsCode: l.hsCode.trim() ? fmtCode(kn8(l.hsCode)) : '', origin: l.origin.trim(), quantity: `${num(q)} pcs`, unitPrice: u === null ? '' : `${u.toFixed(u < 20 && Math.round(u * 100) !== u * 100 ? 4 : 2)} ${cur}`.trim(), netWeight: n === null ? '' : weight(n), amount: u === null ? '' : money(q * u) }
+    const q = formNumber(l.quantity) ?? 0, u = formNumber(l.unitPrice), n = formNumber(l.netWeight)
+    return { article: l.article.trim(), description: l.description.trim(), hsCode: l.hsCode.trim() ? fmtCode(kn8(l.hsCode)) : '', origin: l.origin.trim(), quantity: `${num(q)} pcs`, unitPrice: u === null ? '' : `${u.toFixed(Math.abs(Math.round(u * 100) - u * 100) > 1e-6 ? 4 : 2)} ${cur}`.trim(), netWeight: n === null ? '' : weight(n), amount: u === null ? '' : money(q * u) }
   })
 }
 const PREFIX: Partial<Record<DocType, string>> = { invoice: 'INV', packing: 'PL', bl: 'SI', cmr: 'TI', coo: 'OD' }
@@ -568,7 +568,7 @@ const PREFIX: Partial<Record<DocType, string>> = { invoice: 'INV', packing: 'PL'
 export function docsFromFacts(sid: string, facts: Facts, types: DocType[], existing: DocRecord[], at: string, by: string): DocRecord[] {
   const lines = docLines(facts), cur = (facts.fields.currency ?? '').trim().toUpperCase(), sums = totalsOf(lines, cur)
   const head = Object.fromEntries(HEAD.map((k) => [k, (facts.fields[k] ?? '').trim()])) as Partial<Record<FieldKey, string>>
-  const packs = parseNumber(head.packages), gross = parseNumber(head.grossWeight), net = parseNumber(sums.netWeight) ?? 0
+  const packs = formNumber(head.packages), gross = formNumber(head.grossWeight), net = parseNumber(sums.netWeight) ?? 0
   // Enheter läggs till om de saknas, så att samma uppgift skrivs likadant i alla dokument.
   if (packs !== null && !/[a-zåäö]/i.test(head.packages!)) head.packages = `${num(packs)} ${packUnit(net, packs)}`
   if (gross !== null && !/[a-zåäö]/i.test(head.grossWeight!)) head.grossWeight = weight(gross)
