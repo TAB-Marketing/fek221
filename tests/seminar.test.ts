@@ -305,6 +305,16 @@ describe('skapa dokument ur samma uppgifter', () => {
       expect(back.lines[0]).toMatchObject({ article: facts.lines[0].article, description: 'Ändrad beskrivning', quantity: '77' })
     }
   })
+  it('tal med enhet skrivs om ur det tolkade värdet och en ensam rad visar varukoden i ursprungsunderlaget', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    const facts = { fields: { ...r.facts.fields, grossWeight: '7300,5 kg', packages: '12 pallets' }, lines: r.facts.lines.slice(0, 1) }
+    const docs = e.docsFromFacts(r.ship.id, facts, ['invoice', 'coo'], [], '2026-12-22T10:00:00', 'Test')
+    expect(docs[0].fields.grossWeight!.replace(/\s/g, '')).toBe('7300.5kg')
+    expect(docs[0].fields.packages).toMatch(/^12 pallets$/)
+    const coo = docs.find((d) => d.type === 'coo')!
+    expect(e.shownLines(coo)?.[0].hsCode).toBeTruthy()
+    expect(e.shownLines(docs[0])).toBeNull()
+  })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     const facts = e.factsFor(r.docs, r.ship, r.products)

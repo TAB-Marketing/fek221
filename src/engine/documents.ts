@@ -71,6 +71,16 @@ export const weightOf = (s: Shipment, products: Product[]) => s.lines.reduce((su
 const kg = (n: number) => `${num(n)} kg`
 
 /** Vilka uppgifter varje dokumenttyp redovisar per varurad. Transportdokument anger bara sammanlagda uppgifter. */
+/**
+ * Raderna som ska visas i dokumentet. Flera produkter visas alltid som rader. En ensam rad visas
+ * när den bär en uppgift som dokumentets huvud saknar, till exempel varukoden i ett ursprungsunderlag.
+ */
+export const shownLines = (d: Pick<DocRecord, 'type' | 'lines'>): DocLine[] | null => {
+  const cols = LINE_FIELDS[d.type]
+  if (!cols || !d.lines?.length) return null
+  const head = DOC_FIELDS[d.type] as string[]
+  return d.lines.length > 1 || cols.some((k) => k !== 'amount' && !head.includes(k) && d.lines![0][k]) ? d.lines : null
+}
 export const LINE_FIELDS: Partial<Record<DocType, (keyof DocLine)[]>> = {
   invoice: ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'amount'],
   packing: ['article', 'description', 'origin', 'quantity', 'netWeight'],
@@ -575,8 +585,9 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
   const head = Object.fromEntries(HEAD.map((k) => [k, (facts.fields[k] ?? '').trim()])) as Partial<Record<FieldKey, string>>
   const packs = formNumber(head.packages), gross = formNumber(head.grossWeight), net = parseNumber(sums.netWeight) ?? 0
   // Enheter läggs till om de saknas, så att samma uppgift skrivs likadant i alla dokument.
-  if (packs !== null && !/[a-zåäö]/i.test(head.packages!)) head.packages = `${num(packs)} ${packUnit(net, packs)}`
-  if (gross !== null && !/[a-zåäö]/i.test(head.grossWeight!)) head.grossWeight = weight(gross)
+  // Talet skrivs alltid om ur det tolkade värdet, även när enheten redan står med. Annars kan granskningen läsa ett annat tal än det som godkändes.
+  if (packs !== null) head.packages = `${num(packs)} ${/[a-zåäö]/i.test(head.packages!) ? head.packages!.replace(/[^a-zåäö ]/gi, '').trim().replace(/\s+/g, ' ') : packUnit(net, packs)}`
+  if (gross !== null) head.grossWeight = weight(gross)
   if (cur) head.currency = cur
   const tag = sid.replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'EGNA', active = activeDocs(existing)
   return types.map((type) => {

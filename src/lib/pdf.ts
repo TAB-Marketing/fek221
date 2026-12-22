@@ -1,6 +1,6 @@
 import type { jsPDF } from 'jspdf'
 import type { Classification } from '@/engine/classify'
-import { DOC_FIELDS, docTitle, FIELD, LINE_FIELDS, LINE_LABEL } from '@/engine/documents'
+import { DOC_FIELDS, docTitle, FIELD, LINE_FIELDS, LINE_LABEL, shownLines } from '@/engine/documents'
 import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
@@ -29,9 +29,10 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
   }
   // Varurader, en per produkt, så att antal och vikt per artikel står kvar i den nedladdade filen
   const cols = LINE_FIELDS[doc.type]
-  if (cols && doc.lines && doc.lines.length > 1) {
+  const shown = shownLines(doc)
+  if (cols && shown) {
     d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3))
-    doc.lines.forEach((l, i) => {
+    shown.forEach((l, i) => {
       const rows = d.setFont('helvetica', 'normal').setFontSize(8.5).splitTextToSize(t(`${i + 1}. ${cols.map((k) => `${LINE_LABEL[k]}: ${l[k] || '-'}`).join(' | ')}`), 174) as string[]
       if (y + 4.2 * rows.length > 280) { d.addPage(); y = 20 }
       d.text(rows, 18, (y += 5.5)); y += 4.2 * (rows.length - 1)

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -323,7 +323,7 @@ function Paper({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err' |
   const line = (['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice'] as FieldKey[]).filter((k) => have.has(k))
   const sums = (['packages', 'netWeight', 'grossWeight', 'total', 'currency'] as FieldKey[]).filter((k) => have.has(k))
   // Flera produkter visas på var sin rad. Dokumentets sammanlagda uppgifter står under raderna.
-  const rows = d.lines && d.lines.length > 1 && LINE_FIELDS[d.type] ? d.lines : null, rowCols = rows ? LINE_FIELDS[d.type]! : []
+  const rows = shownLines(d), rowCols = rows ? LINE_FIELDS[d.type]! : []
   const totals = rows ? (['quantity', ...sums] as FieldKey[]).filter((k) => have.has(k)) : sums
   const dev = rows ? (['article', 'description', 'hsCode', 'origin'] as FieldKey[]).filter((k) => have.has(k) && (flags.has(k) || focus === k)) : []
   return (
