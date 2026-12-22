@@ -25,7 +25,7 @@ export function Analytics() {
   const s = useStore(), [qs, setQs] = useSearchParams()
   const tab = (['diagnostisk', 'prediktiv', 'preskriptiv', 'roi'].includes(qs.get('flik') ?? '') ? qs.get('flik') : 'deskriptiv') as Tab
   const [range, setRange] = useState<Range>('30'), [from, setFrom] = useState(addDays(DEMO_TODAY, -60)), [to, setTo] = useState(DEMO_TODAY)
-  const days = useMemo(() => BASE.map((d, i) => (i === BASE.length - 1 ? { ...d, docs: d.docs + s.live.docs, errors: d.errors + s.live.errors, classifications: d.classifications + s.live.classifications } : d)), [s.live])
+  const days = useMemo(() => BASE.map((d, i) => (i === BASE.length - 1 ? { ...d, docs: d.docs + s.live.docs, errors: d.errors + s.live.errors, classifications: d.classifications + s.live.classifications, shipments: d.shipments + s.live.shipments } : d)), [s.live])
   const [a, b] = range === 'eget' ? [from, to] : [addDays(DEMO_TODAY, 1 - Number(range)), DEMO_TODAY]
   const bad = a > b, period = days.filter((d) => d.date >= a && d.date <= b), len = daysBetween(a, b) + 1
   const before = days.filter((d) => d.date >= addDays(a, -len) && d.date < a), prev = before.length === len ? sum(before) : null
