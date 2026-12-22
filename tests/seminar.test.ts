@@ -318,6 +318,10 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(sd[0].fields.netWeight).toBe('0.04 kg')
     expect(e.factsFor(sd, r.ship, r.products).lines[0].netWeight).toBe('0.04')
     expect(e.factProblems({ ...small, lines: [{ ...small.lines[0], netWeight: '0.004' }] }, ['invoice', 'packing']).map((p) => p.field)).toContain('netWeight')
+    // Bruttovikten jämförs med radvikterna som de skrivs i dokumenten.
+    const two = { fields: { ...facts.fields, grossWeight: '2.5' }, lines: [{ ...facts.lines[0], netWeight: '1.25' }, { ...facts.lines[0], article: 'XX-2', netWeight: '1.25' }] }
+    expect(e.factProblems(two, ['invoice', 'packing']).map((p) => p.field)).toContain('grossWeight')
+    expect(e.factProblems({ ...two, fields: { ...two.fields, grossWeight: '2.6' } }, ['invoice', 'packing'])).toEqual([])
     const coo = docs.find((d) => d.type === 'coo')!
     expect(e.shownLines(coo)?.[0].hsCode).toBeTruthy()
     expect(e.shownLines(docs[0])).toBeNull()

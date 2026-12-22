@@ -564,9 +564,11 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
     }
     if (l.article.trim() && facts.lines.findIndex((x) => x.article.trim().toUpperCase() === l.article.trim().toUpperCase()) !== i) out.push({ line: i, field: 'article', text: `Rad ${i + 1}: artikelnumret finns redan på en annan rad.` })
   })
-  const net = facts.lines.reduce((a, l) => a + (formNumber(l.netWeight) ?? 0), 0), gross = formNumber(facts.fields.grossWeight), packs = formNumber(facts.fields.packages)
+  // Vikterna jämförs som de skrivs i dokumenten, efter avrundning. Annars kan godkända uppgifter ge dokument som inte går ihop.
+  const shown = (n: number | null) => (n === null ? null : parseNumber(weight(n)))
+  const net = facts.lines.reduce((a, l) => a + (shown(formNumber(l.netWeight)) ?? 0), 0), gross = formNumber(facts.fields.grossWeight), packs = formNumber(facts.fields.packages)
   if (need.has('grossWeight') && (facts.fields.grossWeight ?? '').trim() && (gross === null || gross < 0.01)) out.push({ field: 'grossWeight', text: 'Bruttovikten ska vara ett tal på minst 0,01, i kilo.' })
-  else if (need.has('grossWeight') && gross !== null && gross < net) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
+  else if (need.has('grossWeight') && gross !== null && shown(gross)! < Math.round(net * 100) / 100) out.push({ field: 'grossWeight', text: `Bruttovikten är lägre än radernas nettovikt, ${weight(net)}.` })
   if (need.has('packages') && (facts.fields.packages ?? '').trim() && (packs === null || packs <= 0 || !Number.isInteger(packs))) out.push({ field: 'packages', text: 'Antal kollin ska vara ett heltal större än noll.' })
   if (need.has('currency') && (facts.fields.currency ?? '').trim() && !/^[A-Za-z]{3}$/.test(facts.fields.currency!.trim())) out.push({ field: 'currency', text: 'Valutan anges med tre bokstäver, till exempel USD.' })
   return out
