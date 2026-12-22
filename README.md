@@ -45,6 +45,13 @@ Presentationsfältet ligger under innehållet och täcker ingenting. Under en pr
 
 Datumet i demon är låst till 22 december 2026 så att siffror och förfallodagar alltid stämmer.
 
+## Enkelhet
+
+Menyn har fyra huvudval: Start, Klassificering, Dokument och Försändelser. Övriga sidor ligger under **Mer**.
+Startsidan visar fyra nyckeltal och det som kräver åtgärd. Diagrammen finns under Analys och rapporter.
+Klassificeringen visar tre sätt att lägga in en vara, och de övriga fyra under **Fler sätt**.
+Dokumentgranskningen börjar med en enda ruta för uppladdning.
+
 ## Utseende
 
 Demon har två utseenden. Det mörka med orange accent är förvalt. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,

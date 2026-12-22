@@ -60,22 +60,28 @@ async function takeImage(file: File) {
   } catch { s.toast('Bilden kunde inte läsas. Prova en annan fil.', 'fel') }
 }
 
+/** De tre vanligaste sätten visas direkt. Övriga finns kvar under Fler sätt. */
+const COMMON: Method[] = ['text', 'image', 'erp']
 function InputPhase() {
   const c = useStore((s) => s.classify), setClassify = useStore((s) => s.setClassify)
+  const [all, setAll] = useState(!COMMON.includes(c.method))
+  const shown = METHODS.filter((m) => all || COMMON.includes(m.id)).sort((x, y) => Number(COMMON.includes(y.id)) - Number(COMMON.includes(x.id)) || COMMON.indexOf(x.id) - COMMON.indexOf(y.id))
   return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-      <div className="min-w-0 space-y-5">
-        <Card pad={false}>
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-t-card border-b border-line bg-line sm:grid-cols-4 lg:grid-cols-7" role="group" aria-label="Välj underlag">
-            {METHODS.map((m) => <button key={m.id} type="button" aria-pressed={c.method === m.id} onClick={() => setClassify({ method: m.id })} className={cls('flex min-h-20 flex-col items-start justify-between gap-2 bg-surface p-3 text-left text-[13px] leading-4 font-medium transition-colors last:max-sm:col-span-2', c.method === m.id ? 'bg-cobalt-50 text-cobalt-700 shadow-[inset_0_-2px_0_var(--color-cobalt-600)]' : 'text-ink-2 hover:bg-canvas')}><m.icon size={18} strokeWidth={1.8} aria-hidden />{m.label}</button>)}
-          </div>
-          <div className="p-5"><MethodInput method={c.method} /></div>
-        </Card>
-        <Card title="Exempelprodukter" sub="Tio produkter med färdiga bilder. Svaren på följdfrågorna påverkar resultatet.">
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{PROFILES.map((p) => <li key={p.id}><button type="button" onClick={() => pickDemo(p)} className="group block w-full overflow-hidden rounded-lg border border-line text-left transition-colors hover:border-cobalt-600"><img src={imageUrl(p.image, true)} alt="" width={160} height={120} className="aspect-[4/3] w-full bg-canvas object-cover" /><span className="block border-t border-line px-2.5 py-2 text-[13px] leading-4 font-medium group-hover:text-cobalt-700">{p.name}</span></button></li>)}</ul>
-        </Card>
-      </div>
-      <Card title="Uppgifter om varan" sub="Fyll i det du vet. Resten kan läsas ur underlaget."><ContextForm /></Card>
+    <div className="mx-auto max-w-4xl space-y-5">
+      <Card title="Vad ska klassificeras?" sub="Välj hur du vill lägga in varan." pad={false}>
+        <div className="flex flex-wrap items-center gap-2 px-5 pt-2 pb-4" role="group" aria-label="Välj underlag">
+          {shown.map((m) => <button key={m.id} type="button" aria-pressed={c.method === m.id} onClick={() => setClassify({ method: m.id })} className={cls('inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13.5px] font-medium transition-colors', c.method === m.id ? 'border-cobalt-600 bg-cobalt-50 text-cobalt-700' : 'border-line text-ink-2 hover:bg-canvas hover:text-ink')}><m.icon size={16} strokeWidth={1.8} aria-hidden />{m.label}</button>)}
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[13.5px] text-ink-2 hover:bg-line-2 hover:text-ink">{all ? 'Färre sätt' : 'Fler sätt'}<ChevronDown size={15} className={cls('transition-transform', all && 'rotate-180')} aria-hidden /></button>
+        </div>
+        <div className="border-t border-line p-5"><MethodInput method={c.method} /></div>
+        <details className="group border-t border-line">
+          <summary className="flex list-none items-center gap-2 px-5 py-3 font-medium hover:bg-canvas [&::-webkit-details-marker]:hidden"><ChevronDown size={16} className="text-ink-3 transition-transform group-open:rotate-180" aria-hidden />Uppgifter om varan<span className="font-normal text-ink-3">Valfritt. Ursprung, material och användning ger ett säkrare förslag.</span></summary>
+          <div className="px-5 pt-1 pb-5"><ContextForm /></div>
+        </details>
+      </Card>
+      <Card title="Prova med en exempelprodukt" sub="Tio produkter med färdiga bilder. Svaren på följdfrågorna påverkar resultatet.">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{PROFILES.map((p) => <li key={p.id}><button type="button" onClick={() => pickDemo(p)} className="group block w-full overflow-hidden rounded-lg border border-line text-left transition-colors hover:border-cobalt-600"><img src={imageUrl(p.image, true)} alt="" width={160} height={120} className="aspect-[4/3] w-full bg-canvas object-cover" /><span className="block border-t border-line px-2.5 py-2 text-[13px] leading-4 font-medium group-hover:text-cobalt-700">{p.name}</span></button></li>)}</ul>
+      </Card>
     </div>
   )
 }
@@ -85,7 +91,7 @@ function ContextForm() {
   return (
     <div className="space-y-4">
       <Segmented label="Import eller export" value={c.ctx.direction} onChange={(d) => { if (d !== c.ctx.direction) set({ direction: d, from: c.ctx.to, to: c.ctx.from }) }} options={[{ id: 'Import', label: 'Import' }, { id: 'Export', label: 'Export' }]} />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Ursprungsland" hint="Där varan är tillverkad">{(id) => <Select id={id} value={c.ctx.origin} onChange={(e) => set({ origin: e.target.value })}>{opts}</Select>}</Field><Field label="Avsändarland">{(id) => <Select id={id} value={c.ctx.from} onChange={(e) => set({ from: e.target.value })}>{opts}</Select>}</Field>
         <Field label="Destinationsland">{(id) => <Select id={id} value={c.ctx.to} onChange={(e) => set({ to: e.target.value })}>{opts}</Select>}</Field><Field label="Produktkategori">{(id) => <Select id={id} value={c.ctx.category} onChange={(e) => set({ category: e.target.value })}><option value="">Avgörs av underlaget</option>{CATEGORIES.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
         <Field label="Material">{(id) => <Input id={id} value={c.ctx.material} placeholder="Till exempel stål och textil" onChange={(e) => set({ material: e.target.value })} />}</Field><Field label="Användningsområde">{(id) => <Input id={id} value={c.ctx.usage} placeholder="Till exempel kontor" onChange={(e) => set({ usage: e.target.value })} />}</Field>

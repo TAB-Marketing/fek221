@@ -1,4 +1,4 @@
-import { Bell, Building2, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, FileSearch, FlaskConical, History, LayoutDashboard, Menu as MenuIcon, Package, PackagePlus, Plug, Plus, RotateCcw, ScanSearch, Scale, Search, Settings, Ship, type LucideIcon, X , Sun, Moon } from 'lucide-react'
+import { Bell, Building2, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, FileSearch, FlaskConical, History, LayoutDashboard, Menu as MenuIcon, Package, PackagePlus, Plug, Plus, RotateCcw, ScanSearch, Scale, Search, Settings, Ship, type LucideIcon, X , Sun, Moon , Ellipsis } from 'lucide-react'
 import { setTheme, useTheme } from '@/lib/theme'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -18,14 +18,15 @@ function useNav(): { head: string; items: Item[] }[] {
   const tasks = useStore((s) => s.tasks.filter((t) => t.status !== 'Löst').length), regs = useStore((s) => s.regs.filter((r) => r.live && r.status === 'Ny').length)
   const act = useStore((s) => s.shipments.filter((x) => x.status === 'Kräver åtgärd').length)
   return [
-    { head: 'Översikt', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard }, { to: '/uppgifter', label: 'Uppgifter', icon: ClipboardList, count: tasks }] },
-    { head: 'Verksamhet', items: [{ to: '/klassificering', label: 'AI-klassificering', icon: ScanSearch }, { to: '/produkter', label: 'Produktregister', icon: Package }, { to: '/dokument', label: 'Dokumentgranskning', icon: FileSearch }, { to: '/forsandelser', label: 'Försändelser', icon: Ship, count: act }] },
-    { head: 'Bevakning', items: [{ to: '/regelbevakning', label: 'Regelbevakning', icon: Scale, count: regs }, { to: '/analys', label: 'Analys och rapporter', icon: ChartNoAxesCombined }, { to: '/historik', label: 'Granskningshistorik', icon: History }] },
-    { head: 'System', items: [{ to: '/integrationer', label: 'Integrationer', icon: Plug }, { to: '/installningar', label: 'Inställningar', icon: Settings }] },
+    { head: '', items: [{ to: '/', label: 'Start', icon: LayoutDashboard }, { to: '/klassificering', label: 'Klassificering', icon: ScanSearch }, { to: '/dokument', label: 'Dokument', icon: FileSearch }, { to: '/forsandelser', label: 'Försändelser', icon: Ship, count: act }] },
+    { head: 'Mer', items: [{ to: '/uppgifter', label: 'Uppgifter', icon: ClipboardList, count: tasks }, { to: '/produkter', label: 'Produktregister', icon: Package }, { to: '/regelbevakning', label: 'Regelbevakning', icon: Scale, count: regs }, { to: '/analys', label: 'Analys och rapporter', icon: ChartNoAxesCombined }, { to: '/historik', label: 'Granskningshistorik', icon: History }, { to: '/integrationer', label: 'Integrationer', icon: Plug }, { to: '/installningar', label: 'Inställningar', icon: Settings }] },
   ]
 }
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const nav = useNav()
+  const [main, more] = useNav(), path = useLocation().pathname
+  const inMore = more.items.some((i) => path === i.to || path.startsWith(`${i.to}/`)), waiting = more.items.reduce((a, i) => a + (i.count ?? 0), 0)
+  const [open, setOpen] = useState(inMore)
+  useEffect(() => { if (inMore) setOpen(true) }, [inMore])
   const user = useStore((s) => s.settings.users.find((u) => u.id === s.userId)!), company = useStore((s) => s.settings.company.name)
   const link = (i: Item) => (
     <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate} className={({ isActive: a }) => cls('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors focus-visible:outline-white', a ? 'bg-nav-active font-medium text-on-nav-active' : 'text-white/72 hover:bg-white/7 hover:text-white')}>
@@ -36,7 +37,11 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <div className="cp-side flex h-full flex-col bg-navy-900 text-white">
       <div className="flex h-14 shrink-0 items-center px-5"><Logo onDark /></div>
       <nav aria-label="Huvudmeny" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scroll-thin">
-        {nav.map((g) => <div key={g.head} className="mt-4 first:mt-2"><p className="mb-1 px-2.5 text-xs text-white/50">{g.head}</p><div className="space-y-0.5">{g.items.map(link)}</div></div>)}
+        <div className="mt-2 space-y-0.5">{main.items.map(link)}</div>
+        <div className="mt-4 border-t border-white/10 pt-3">
+          <button type="button" aria-expanded={open} aria-controls="meny-mer" onClick={() => setOpen(!open)} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] text-white/72 transition-colors hover:bg-white/7 hover:text-white focus-visible:outline-white"><Ellipsis size={17} strokeWidth={1.8} aria-hidden /><span className="flex-1 text-left">Mer</span>{!open && waiting > 0 && <span className="tnum rounded bg-white/12 px-1.5 text-xs">{waiting}</span>}<ChevronDown size={15} className={cls('transition-transform', open && 'rotate-180')} aria-hidden /></button>
+          {open && <div id="meny-mer" className="mt-0.5 space-y-0.5">{more.items.map(link)}</div>}
+        </div>
       </nav>
       <div className="border-t border-white/10 p-3">
         {link({ to: '/hjalp', label: 'Hjälpcenter', icon: CircleHelp })}
@@ -103,7 +108,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <GlobalSearch />
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <Menu width="w-72" trigger={({ toggle, open }) => <button type="button" aria-expanded={open} onClick={toggle} className="hidden h-8 items-center gap-1.5 rounded-lg border border-warn/25 bg-warn-bg px-2.5 text-[13px] font-medium text-warn md:flex"><FlaskConical size={14} aria-hidden />Demoläge</button>}>
-              {(close) => <div className="space-y-3 p-2.5 text-[13px]"><p>All data är fiktiv. Tullsatser är indikativa och inget skickas till myndigheter eller andra tjänster.</p><p className="text-ink-3">Demons datum är {date(DEMO_TODAY)}. Ändringar sparas bara i den här webbläsaren.</p><div className="flex gap-2"><Button size="sm" variant="primary" onClick={() => { close(); openPicker() }}>Välj scenario</Button><Button size="sm" icon={RotateCcw} onClick={() => { close(); setReset(true) }}>Återställ demo</Button></div></div>}
+              {(close) => <div className="space-y-3 p-2.5 text-[13px]"><p>All data är fiktiv. Tullsatser är indikativa och inget skickas till myndigheter eller andra tjänster.</p><p className="text-ink-3">Demons datum är {date(DEMO_TODAY)}. Ändringar sparas bara i den här webbläsaren.</p><div className="flex gap-2"><Button size="sm" variant="primary" onClick={() => { close(); openPicker() }}>Starta produktdemo</Button><Button size="sm" icon={RotateCcw} onClick={() => { close(); setReset(true) }}>Återställ demo</Button></div></div>}
             </Menu>
             <Menu width="w-72" trigger={({ toggle, open }) => <button type="button" aria-expanded={open} onClick={toggle} className="hidden h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-line-2 xl:flex"><Building2 size={15} aria-hidden />{s.settings.company.name}{s.unit !== 'Alla' && `, ${s.unit}`}<ChevronDown size={14} aria-hidden /></button>}>
               {(close) => <><p className="px-2.5 py-1.5 text-xs text-ink-3">Visa försändelser för</p>{(['Alla', 'Göteborg', 'Stockholm'] as const).map((u) => <MenuItem key={u} active={s.unit === u} onClick={() => { s.setUnit(u); close() }}>{u === 'Alla' ? 'Hela Nordic Trade AB' : `Enhet ${u}`}<span className="tnum block text-xs text-ink-3">{num(s.shipments.filter((x) => isActive(x) && (u === 'Alla' || x.unit === u)).length)} aktiva försändelser</span></MenuItem>)}</>}
