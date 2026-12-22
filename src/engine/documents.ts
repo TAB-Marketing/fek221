@@ -558,6 +558,7 @@ export function factProblems(facts: Facts, types: DocType[]): FactProblem[] {
         const n = formNumber(v)
         if (n === null || n <= 0) out.push({ line: i, field: k, text: `Rad ${i + 1}: ${LINE_SV[k]} ska vara ett tal större än noll.` })
         else if (k === 'quantity' && !Number.isInteger(n)) out.push({ line: i, field: k, text: `Rad ${i + 1}: antal ska vara ett heltal.` })
+        else if (k === 'unitPrice' && n < 0.0001) out.push({ line: i, field: k, text: `Rad ${i + 1}: priset anges med högst fyra decimaler och ska vara minst 0,0001.` })
         else if (k === 'netWeight' && n < 0.01) out.push({ line: i, field: k, text: `Rad ${i + 1}: nettovikten ska vara minst 0,01 kg.` })
       }
       if (k === 'article' && /[,;]/.test(v)) out.push({ line: i, field: k, text: `Rad ${i + 1}: ett artikelnummer per rad. Lägg varje produkt på en egen rad.` })

@@ -298,6 +298,7 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(h1[0].lines![0].unitPrice).toContain('25.1250')
     expect(parseFloat(h1[0].fields.total!.replace(/\s/g, ''))).toBe(251250)
     expect(h2[0].fields.total).toBe(h1[0].fields.total)
+    expect(e.factProblems({ ...facts, lines: [{ ...facts.lines[0], unitPrice: '0.00001' }] }, ['invoice']).map((p) => p.field)).toContain('unitPrice')
     // En bruttovikt som inte är ett tal stoppas.
     expect(e.factProblems({ ...facts, fields: { ...facts.fields, grossWeight: 'abc' } }, ['invoice', 'packing']).map((p) => p.field)).toContain('grossWeight')
   })
