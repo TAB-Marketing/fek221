@@ -30,12 +30,12 @@ export default function RouteMap({ from, to, fromPlace, toPlace, mode, progress 
   const frame = { type: 'MultiPoint' as const, coordinates: [[Math.min(...lons) - pad, Math.min(...lats) - pad * 0.7], [Math.max(...lons) + pad, Math.min(72, Math.max(...lats) + pad * 0.7)]] }
   const proj = geoNaturalEarth1().rotate([-(Math.min(...lons) + Math.max(...lons)) / 2, 0]).fitExtent([[24, 24], [w - 24, h - 24]], frame), path = geoPath(proj)
   const d = path(line) ?? ''
-  const pin = (p: P, label: string, other: P) => { const [x, y] = proj(p)!, left = x > proj(other)![0]; return <g><circle cx={x} cy={y} r={6} fill="#fff" stroke="#0b1f3f" strokeWidth={2.5} /><text x={Math.min(w - 8, Math.max(8, x + (left ? 0 : 0)))} y={y > h - 40 ? y - 14 : y + 22} textAnchor={x > w - 90 ? 'end' : x < 90 ? 'start' : 'middle'} fontSize={13} fontWeight={600} fill="#101828" stroke="#fff" strokeWidth={4} paintOrder="stroke">{label}</text></g> }
+  const pin = (p: P, label: string, other: P) => { const [x, y] = proj(p)!, left = x > proj(other)![0]; return <g><circle cx={x} cy={y} r={6} fill="var(--color-surface)" stroke="var(--color-ink)" strokeWidth={2.5} /><text x={Math.min(w - 8, Math.max(8, x + (left ? 0 : 0)))} y={y > h - 40 ? y - 14 : y + 22} textAnchor={x > w - 90 ? 'end' : x < 90 ? 'start' : 'middle'} fontSize={13} fontWeight={600} fill="#101828" stroke="#fff" strokeWidth={4} paintOrder="stroke">{label}</text></g> }
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Förenklad rutt från ${fromPlace} till ${toPlace} med ${mode.toLowerCase()}. ${Math.round(progress * 100)} procent av sträckan.`} className="block w-full rounded-lg border border-line bg-[#eef3fb]">
-      <path d={path(land) ?? ''} fill="#fff" stroke="#d5dce8" strokeWidth={0.7} />
-      <path d={d} fill="none" stroke="#7d93b8" strokeWidth={2} strokeDasharray="2 6" strokeLinecap="round" />
-      {progress > 0 && <path d={d} pathLength={1} fill="none" stroke="#2457e6" strokeWidth={3} strokeLinecap="round" strokeDasharray={`${progress} 1`} />}
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Förenklad rutt från ${fromPlace} till ${toPlace} med ${mode.toLowerCase()}. ${Math.round(progress * 100)} procent av sträckan.`} className="block w-full rounded-lg border border-line bg-[var(--map-sea)]">
+      <path d={path(land) ?? ''} fill="var(--map-land)" stroke="var(--map-shore)" strokeWidth={0.7} />
+      <path d={d} fill="none" stroke="var(--map-route)" strokeWidth={2} strokeDasharray="2 6" strokeLinecap="round" />
+      {progress > 0 && <path d={d} pathLength={1} fill="none" stroke="var(--color-cobalt-600)" strokeWidth={3} strokeLinecap="round" strokeDasharray={`${progress} 1`} />}
       {pin(A, fromPlace, B)}{pin(B, toPlace, A)}
     </svg>
   )

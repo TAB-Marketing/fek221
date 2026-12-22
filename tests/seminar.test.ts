@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SCENARIOS, QUICK } from '@/demo/scenarios'
 import { classify, profile } from '@/engine/classify'
-import { DEMO_SHIPMENT } from '@/engine/documents'
+import { DEMO_SHIPMENT, unifyPlan, unifyValues } from '@/engine/documents'
 import { explain } from '@/engine/explain'
 import { PLANS, ROI_DEFAULT, roi } from '@/engine/roi'
 import { TIME_MODEL } from '@/data/analytics'
@@ -113,5 +113,38 @@ describe('snabbpresentationen', () => {
     useStore.setState({ demo: { open: false, scenario: 0, step: 1, startedAt: 1, busy: false } })
     s().toast('Klart'); s().toast('Stopp', 'fel')
     expect(s().toasts.map((t) => t.kind)).toEqual(['fel'])
+  })
+})
+
+describe('genomgående rättning', () => {
+  const setup = async () => { s().setReview({ shipmentId: DEMO_SHIPMENT }); s().loadDemoDocs(); await s().runReview(true); return s().findingsOf(DEMO_SHIPMENT).find((f) => f.id === 'NETTOVIKT')! }
+  const kg = (v: string) => v.replace(/\s/g, '')
+  it('visar de värden som skiljer sig och var de står', async () => {
+    const plan = unifyPlan(await setup())!
+    expect(plan.field).toBe('netWeight')
+    expect(plan.options.map((o) => kg(o.value)).sort()).toEqual(['6200kg', '6450kg'])
+    expect(plan.options.find((o) => kg(o.value) === '6450kg')!.docs).toEqual(['packing'])
+    expect(plan.options.find((o) => kg(o.value) === '6200kg')!.registry).toBe(true)
+    expect(kg(plan.suggested)).toBe('6200kg')
+  })
+  it('ändrar bara de dokument som avviker från det valda värdet', async () => {
+    const plan = unifyPlan(await setup())!, ok = plan.options.find((o) => kg(o.value) === '6200kg')!.value, bad = plan.options.find((o) => kg(o.value) === '6450kg')!.value
+    expect(unifyValues(plan, ok).map((v) => v.type)).toEqual(['packing'])
+    expect(unifyValues(plan, bad).map((v) => v.type).sort()).toEqual(plan.refs.filter((r) => r.value !== bad).map((r) => r.type).sort())
+    expect(unifyValues(plan, '6 300 kg')).toHaveLength(plan.refs.length)
+  })
+  it('inför värdet som nya versioner, lämnar originalen orörda och granskar om', async () => {
+    const f = await setup(), plan = unifyPlan(f)!, before = s().docsOf(DEMO_SHIPMENT), orig = before.find((d) => d.type === 'packing')!
+    await s().unifyField(DEMO_SHIPMENT, f, unifyValues(plan, plan.suggested))
+    const after = s().docsOf(DEMO_SHIPMENT), made = after.filter((d) => !before.includes(d))
+    expect(made.map((d) => d.type)).toEqual(['packing'])
+    expect(made[0].state).toBe('Godkänt utkast')
+    expect(kg(made[0].fields.netWeight!)).toBe('6200kg')
+    expect(after.find((d) => d.id === orig.id)!.fields.netWeight).toBe(orig.fields.netWeight)
+    expect(s().findingsOf(DEMO_SHIPMENT).filter((x) => x.state !== 'Åtgärdad').some((x) => x.id === 'NETTOVIKT')).toBe(false)
+  })
+  it('avstår när avvikelsen gäller olika slags uppgifter', async () => {
+    await setup()
+    for (const f of s().findingsOf(DEMO_SHIPMENT)) { const p = unifyPlan(f); if (p) expect(new Set(p.refs.map((r) => r.field)).size).toBe(1) }
   })
 })

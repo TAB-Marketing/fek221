@@ -116,6 +116,8 @@ interface Actions {
   setFinding: (shipmentId: string, findingId: string, patch: Partial<Finding>) => void
   createDraft: (shipmentId: string, finding: Finding, values: { type: DocType; field: FieldKey; value: string }[]) => void
   approveDraft: (shipmentId: string, docId: string) => void
+  /** Inför samma värde i alla berörda dokument som nya, godkända versioner och granskar om. */
+  unifyField: (shipmentId: string, finding: Finding, values: { type: DocType; field: FieldKey; value: string }[]) => Promise<void>
   requestCompletion: (shipmentId: string, finding: Finding) => void
   publishRegulation: () => void
   flagRegulation: (id: string) => number
@@ -454,6 +456,21 @@ export const useStore = create<State>()((set, get) => {
       get().setFinding(sid, finding.id, { state: 'Utkast skapat' })
       get().log({ area: 'Dokument', action: 'Rättelseutkast skapat', object: `${sid}: ${finding.title}`, link: `/dokument?forsandelse=${sid}`, before: finding.refs.filter((r) => r.deviates).map((r) => r.value).join(', '), after: values.map((v) => `${FIELD[v.field].sv}: ${v.value}`).join(', '), docs: drafts.map((d) => `${DOC[d.type].sv} v${d.version}`) })
       get().toast('Utkastet är sparat som en ny version. Originalet är oförändrat.')
+    },
+    unifyField: async (sid, finding, values) => {
+      if (!values.length || !get().guard('dokument') || !get().guard('godkänna')) return
+      const docs = get().docsOf(sid), act = activeDocs(docs), next: DocRecord[] = []
+      for (const type of new Set(values.map((v) => v.type))) {
+        const base = act.find((d) => d.type === type)
+        if (!base) continue
+        const version = Math.max(...docs.filter((d) => d.type === type).map((d) => d.version)) + 1
+        next.push({ ...base, id: `${sid}-${type}-v${version}`, version, state: 'Godkänt utkast', createdAt: nowIso(), createdBy: get().userName(), note: `Genomgående rättning: ${finding.title}`, fileKey: undefined, boxes: undefined, fields: { ...base.fields, ...Object.fromEntries(values.filter((v) => v.type === type).map((v) => [v.field, v.value])) } })
+      }
+      if (!next.length) return
+      set({ docs: { ...get().docs, [sid]: [...docs, ...next] } })
+      get().log({ area: 'Dokument', action: 'Genomgående rättning införd', object: `${sid}: ${finding.title}`, link: `/dokument?forsandelse=${sid}`, before: [...new Set(finding.refs.map((r) => r.value))].join(', '), after: `${FIELD[values[0].field].sv}: ${values[0].value}`, docs: next.map((d) => `${DOC[d.type].sv} v${d.version}`), decision: 'Godkänd av människa' })
+      get().toast(`Värdet är infört i ${next.length} dokument som nya versioner. Originalen är oförändrade.`)
+      await get().runReview(true)
     },
     approveDraft: (sid, docId) => {
       if (!get().guard('godkänna')) return

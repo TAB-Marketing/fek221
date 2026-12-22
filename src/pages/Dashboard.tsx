@@ -44,11 +44,11 @@ export function Dashboard() {
     { icon: FileWarning, tone: 'text-err', n: critical.length, title: `${critical.length} försändelser innehåller kritiska dokumentationsfel`, sub: critical.map((x) => x.id).join(', '), to: critical.length === 1 ? `/dokument?forsandelse=${critical[0].id}` : '/forsandelser?status=Kräver åtgärd' },
     { icon: TriangleAlert, tone: 'text-warn', n: outdated, title: `${outdated} produkter har fått ändrade varukoder`, sub: 'Den registrerade koden behöver ersättas', to: '/produkter?status=Inaktuell varukod' },
     { icon: PackageX, tone: 'text-warn', n: counts.noMaterial, title: `${counts.noMaterial} produkter saknar information om material`, sub: 'Material krävs för att föreslå varukod', to: '/produkter?status=saknar-material' },
-    { icon: FileSearch, tone: 'text-cobalt-600', n: incomplete.length, title: `${incomplete.length} försändelser väntar på leverantörsdokument`, sub: 'Komplettera före avgång', to: '/forsandelser?status=Väntar på dokument' },
+    { icon: FileSearch, tone: 'text-cobalt-700', n: incomplete.length, title: `${incomplete.length} försändelser väntar på leverantörsdokument`, sub: 'Komplettera före avgång', to: '/forsandelser?status=Väntar på dokument' },
   ].filter((x) => x.n > 0)
   return (
     <Page title="Dashboard" sub={`${date(DEMO_TODAY)}${s.unit === 'Alla' ? '' : `, enhet ${s.unit}`}`} actions={<><Button icon={Play} onClick={() => useStore.setState({ demo: { ...s.demo, open: true } })}>Starta produktdemo</Button><Button variant="accent" icon={Zap} onClick={() => startScenario(0)}>Starta snabbpresentation</Button></>}>
-      <div className="grid grid-cols-2 overflow-hidden rounded-card border border-line bg-white shadow-card md:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-card md:grid-cols-3 2xl:grid-cols-6">
         {kpis.map((k) => {
           const d = ((k.value - k.prev) / k.prev) * 100, up = d >= 0, good = k.good === null ? null : (k.good === 'up') === up
           return (
@@ -67,7 +67,7 @@ export function Dashboard() {
         </Card>
         <Card title="Snabbåtgärder" pad={false}>
           <ul className="border-t border-line-2 py-1.5">
-            {([['Klassificera en produkt', ScanSearch, () => { s.resetClassify(); nav('/klassificering') }], ['Granska transportdokument', FileSearch, () => nav('/dokument')], ['Skapa försändelse', Ship, () => nav('/forsandelser/ny')], ['Analysera hela produktregistret', RefreshCw, () => { nav('/produkter'); void s.scan() }]] as [string, LucideIcon, () => void][]).map(([l, I, f]) => <li key={l}><button type="button" onClick={f} className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-canvas focus-visible:outline-offset-[-2px]"><I size={17} className="text-cobalt-600" aria-hidden /><span className="flex-1 font-medium">{l}</span><ArrowRight size={15} className="text-ink-3" aria-hidden /></button></li>)}
+            {([['Klassificera en produkt', ScanSearch, () => { s.resetClassify(); nav('/klassificering') }], ['Granska transportdokument', FileSearch, () => nav('/dokument')], ['Skapa försändelse', Ship, () => nav('/forsandelser/ny')], ['Analysera hela produktregistret', RefreshCw, () => { nav('/produkter'); void s.scan() }]] as [string, LucideIcon, () => void][]).map(([l, I, f]) => <li key={l}><button type="button" onClick={f} className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-canvas focus-visible:outline-offset-[-2px]"><I size={17} className="text-cobalt-700" aria-hidden /><span className="flex-1 font-medium">{l}</span><ArrowRight size={15} className="text-ink-3" aria-hidden /></button></li>)}
           </ul>
         </Card>
       </div>

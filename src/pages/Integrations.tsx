@@ -8,7 +8,7 @@ import { useStore } from '@/store/store'
 import { Badge, Button, Card, Checkbox, ConfirmModal, Modal, Notice, Page, Progress, SearchInput, Select, Table, Td, Th, ProductBadge, Empty } from '@/ui'
 
 const tone = (s: Integration['state']) => (s === 'Simulerat ansluten' ? 'ok' : s === 'Tillgänglig i demo' ? 'info' : 'neutral')
-const Mark = ({ name }: { name: string }) => <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-canvas text-[13px] font-semibold text-navy-900">{name.replace(/^(Microsoft|EU|Tullverkets) /, '').slice(0, 2)}</span>
+const Mark = ({ name }: { name: string }) => <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-canvas text-[13px] font-semibold text-ink">{name.replace(/^(Microsoft|EU|Tullverkets) /, '').slice(0, 2)}</span>
 
 export function Integrations() {
   const s = useStore(), [qs, setQs] = useSearchParams(), [q, setQ] = useState(''), [group, setGroup] = useState('')

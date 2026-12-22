@@ -19,7 +19,7 @@ export function Settings() {
   return (
     <Page title="Inställningar">
       {!can && <Notice tone="warn" className="mb-4">Din roll kan se men inte ändra inställningar. Byt användare uppe till höger.</Notice>}
-      <div className="grid gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[230px_minmax(0,820px)]"><nav aria-label="Inställningar" className="min-w-0"><ul className="flex gap-1 overflow-x-auto scroll-thin lg:flex-col">{TABS.map(([k, l]) => <li key={k}><button type="button" aria-current={tab === k ? 'page' : undefined} onClick={() => setQs({ flik: k }, { replace: true })} className={cls('h-9 w-full rounded-lg px-3 text-left whitespace-nowrap transition-colors', tab === k ? 'bg-white font-medium shadow-card ring-1 ring-line' : 'text-ink-2 hover:bg-line-2')}>{l}</button></li>)}</ul></nav><div className="min-w-0"><View /></div></div>
+      <div className="grid gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[230px_minmax(0,820px)]"><nav aria-label="Inställningar" className="min-w-0"><ul className="flex gap-1 overflow-x-auto scroll-thin lg:flex-col">{TABS.map(([k, l]) => <li key={k}><button type="button" aria-current={tab === k ? 'page' : undefined} onClick={() => setQs({ flik: k }, { replace: true })} className={cls('h-9 w-full rounded-lg px-3 text-left whitespace-nowrap transition-colors', tab === k ? 'bg-surface font-medium shadow-card ring-1 ring-line' : 'text-ink-2 hover:bg-line-2')}>{l}</button></li>)}</ul></nav><div className="min-w-0"><View /></div></div>
     </Page>
   )
 }

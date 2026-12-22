@@ -18,7 +18,7 @@ export function DemoPicker() {
         <ol className="divide-y divide-line-2">
           {SCENARIOS.map((x) => (
             <li key={x.id} className="flex items-center gap-4 py-3">
-              <span className="tnum flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas font-semibold text-navy-900 ring-1 ring-line">{x.id}</span>
+              <span className="tnum flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas font-semibold text-ink ring-1 ring-line">{x.id}</span>
               <div className="min-w-0 flex-1"><p className="font-medium">{x.title}</p><p className="text-[13px] text-ink-2">{x.text}</p></div>
               <span className="tnum hidden text-[13px] text-ink-3 sm:block">ca {x.seconds} s</span>
               <Button size="sm" variant={x.id === 1 ? 'primary' : 'secondary'} icon={Play} aria-label={`Starta scenario ${x.id}, ${x.title}`} onClick={() => start(x.id)}>Starta</Button>
@@ -105,8 +105,8 @@ export function DemoBar() {
   const upcoming = sc.steps[demo.step + 1]
   const ghost = 'text-white/80 hover:bg-white/10 hover:text-white'
   return (
-    <aside aria-label="Presentationsläge" data-testid="demobar" className="max-h-[38dvh] shrink-0 overflow-y-auto bg-navy-900 text-white shadow-pop">
-      <div className="flex gap-1 px-4 pt-3" aria-hidden>{sc.steps.map((_, i) => <span key={i} className={cls('h-1 flex-1 rounded-full transition-colors', i < demo.step || (i === demo.step && !demo.busy) ? 'bg-[#7fa2ff]' : i === demo.step ? 'bg-[#7fa2ff]/55' : i <= (demo.max ?? -1) ? 'bg-white/35' : 'bg-white/15')} />)}</div>
+    <aside aria-label="Presentationsläge" data-testid="demobar" className="cp-bar max-h-[38dvh] shrink-0 overflow-y-auto bg-navy-900 text-white shadow-pop">
+      <div className="flex gap-1 px-4 pt-3" aria-hidden>{sc.steps.map((_, i) => <span key={i} className={cls('h-1 flex-1 rounded-full transition-colors', i < demo.step || (i === demo.step && !demo.busy) ? 'bg-accent-soft' : i === demo.step ? 'bg-accent-soft/55' : i <= (demo.max ?? -1) ? 'bg-white/35' : 'bg-white/15')} />)}</div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1 basis-72" aria-live="polite">
           <p className="text-xs text-white/65">{quick ? sc.title : `Scenario ${sc.id}: ${sc.title}`}<span className="tnum"> · steg {Math.max(0, demo.step + 1)} av {sc.steps.length} · {fmt(sec)} av cirka {fmt(sc.seconds)}</span>{paused && <span className="ml-2 rounded bg-white/15 px-1.5 py-0.5 font-medium text-white">Pausad</span>}</p>

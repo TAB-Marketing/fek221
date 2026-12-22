@@ -1,4 +1,5 @@
-import { Bell, Building2, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, FileSearch, FlaskConical, History, LayoutDashboard, Menu as MenuIcon, Package, PackagePlus, Plug, Plus, RotateCcw, ScanSearch, Scale, Search, Settings, Ship, type LucideIcon, X } from 'lucide-react'
+import { Bell, Building2, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, FileSearch, FlaskConical, History, LayoutDashboard, Menu as MenuIcon, Package, PackagePlus, Plug, Plus, RotateCcw, ScanSearch, Scale, Search, Settings, Ship, type LucideIcon, X , Sun, Moon } from 'lucide-react'
+import { setTheme, useTheme } from '@/lib/theme'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { isActive } from '@/data/shipments'
@@ -27,12 +28,12 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const nav = useNav()
   const user = useStore((s) => s.settings.users.find((u) => u.id === s.userId)!), company = useStore((s) => s.settings.company.name)
   const link = (i: Item) => (
-    <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate} className={({ isActive: a }) => cls('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors focus-visible:outline-white', a ? 'bg-white/12 font-medium text-white' : 'text-white/72 hover:bg-white/7 hover:text-white')}>
-      <i.icon size={17} strokeWidth={1.8} aria-hidden /><span className="flex-1">{i.label}</span>{!!i.count && <span className="tnum rounded bg-white/12 px-1.5 text-xs text-white/85">{i.count}</span>}
+    <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate} className={({ isActive: a }) => cls('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors focus-visible:outline-white', a ? 'bg-nav-active font-medium text-on-nav-active' : 'text-white/72 hover:bg-white/7 hover:text-white')}>
+      <i.icon size={17} strokeWidth={1.8} aria-hidden /><span className="flex-1">{i.label}</span>{!!i.count && <span className="tnum rounded bg-white/12 px-1.5 text-xs">{i.count}</span>}
     </NavLink>
   )
   return (
-    <div className="flex h-full flex-col bg-navy-900 text-white">
+    <div className="cp-side flex h-full flex-col bg-navy-900 text-white">
       <div className="flex h-14 shrink-0 items-center px-5"><Logo onDark /></div>
       <nav aria-label="Huvudmeny" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scroll-thin">
         {nav.map((g) => <div key={g.head} className="mt-4 first:mt-2"><p className="mb-1 px-2.5 text-xs text-white/50">{g.head}</p><div className="space-y-0.5">{g.items.map(link)}</div></div>)}
@@ -75,9 +76,9 @@ function GlobalSearch() {
       <Search size={16} className="absolute top-2.5 left-3 text-ink-3" aria-hidden />
       <input ref={ref} role="combobox" aria-expanded={open && q.length > 1} aria-controls="sokresultat" aria-label="Sök i ClearPort" value={q} placeholder="Sök produkt, försändelse eller varukod" onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); setCur(0) }}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setCur(Math.min(hits.length - 1, cur + 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setCur(Math.max(0, cur - 1)) } if (e.key === 'Enter' && hits[cur]) go(hits[cur].to); if (e.key === 'Escape') { setOpen(false); ref.current?.blur() } }}
-        className="h-9 w-full rounded-lg border border-line bg-canvas pr-14 pl-9 transition-colors placeholder:text-ink-3 focus:border-cobalt-600 focus:bg-white focus:outline-none" />
-      <kbd className="pointer-events-none absolute top-2 right-2 hidden rounded border border-line bg-white px-1.5 font-sans text-[11px] text-ink-3 sm:block">Ctrl K</kbd>
-      {open && dq.trim().length > 1 && <div id="sokresultat" role="listbox" className="absolute top-full z-40 mt-1.5 w-full min-w-[320px] animate-rise rounded-xl border border-line bg-white p-1.5 shadow-pop">{hits.length ? hits.map((h, i) => <button key={h.key} role="option" aria-selected={i === cur} type="button" onMouseMove={() => i !== cur && setCur(i)} onClick={() => go(h.to)} className={cls('flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left', i === cur && 'bg-canvas')}>{h.icon}<span className="min-w-0"><span className="block truncate font-medium">{h.label}</span><span className="tnum block truncate text-xs text-ink-3">{h.sub}</span></span></button>) : <p className="px-3 py-4 text-[13px] text-ink-2">Inga träffar på "{dq}". Prova ett artikelnummer eller ett försändelse-ID.</p>}</div>}
+        className="h-9 w-full rounded-lg border border-line bg-canvas pr-14 pl-9 transition-colors placeholder:text-ink-3 focus:border-cobalt-600 focus:bg-surface focus:outline-none" />
+      <kbd className="pointer-events-none absolute top-2 right-2 hidden rounded border border-line bg-surface px-1.5 font-sans text-[11px] text-ink-3 sm:block">Ctrl K</kbd>
+      {open && dq.trim().length > 1 && <div id="sokresultat" role="listbox" className="absolute top-full z-40 mt-1.5 w-full min-w-[320px] animate-rise rounded-xl border border-line bg-surface p-1.5 shadow-pop">{hits.length ? hits.map((h, i) => <button key={h.key} role="option" aria-selected={i === cur} type="button" onMouseMove={() => i !== cur && setCur(i)} onClick={() => go(h.to)} className={cls('flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left', i === cur && 'bg-canvas')}>{h.icon}<span className="min-w-0"><span className="block truncate font-medium">{h.label}</span><span className="tnum block truncate text-xs text-ink-3">{h.sub}</span></span></button>) : <p className="px-3 py-4 text-[13px] text-ink-2">Inga träffar på "{dq}". Prova ett artikelnummer eller ett försändelse-ID.</p>}</div>}
     </div>
   )
 }
@@ -89,14 +90,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null)
   const key = loc.pathname
   useEffect(() => { main.current?.scrollTo(0, 0) }, [key])
+  const theme = useTheme()
   const openPicker = () => useStore.setState({ demo: { ...s.demo, open: true } })
   return (
     <div className="relative flex h-dvh overflow-clip">
-      <a href="#innehall" onClick={(e) => { e.preventDefault(); main.current?.focus() }} className="sr-only z-[70] rounded-lg bg-navy-900 px-3 py-2 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Hoppa till innehållet</a>
-      <div className="hidden w-[236px] shrink-0 lg:block"><Sidebar /></div>
+      <a href="#innehall" onClick={(e) => { e.preventDefault(); main.current?.focus() }} className="sr-only z-[70] rounded-lg bg-primary px-3 py-2 text-on-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Hoppa till innehållet</a>
+      <div className="cp-rail hidden w-[236px] shrink-0 lg:block"><Sidebar /></div>
       {mobile && <div className="fixed inset-0 z-50 bg-navy-950/50 lg:hidden" onClick={() => setMobile(false)}><div className="relative h-full w-[260px]" onClick={(e) => e.stopPropagation()}><Sidebar onNavigate={() => setMobile(false)} /><IconButton label="Stäng menyn" icon={X} onClick={() => setMobile(false)} className="absolute top-3 right-3 text-white hover:bg-white/10 hover:text-white" /></div></div>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
+        <header className="cp-top flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:px-5">
           <IconButton label="Öppna menyn" icon={MenuIcon} className="lg:hidden" onClick={() => setMobile(true)} />
           <GlobalSearch />
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
@@ -109,7 +111,8 @@ export function Shell({ children }: { children: ReactNode }) {
             <Menu trigger={({ toggle, open }) => <Button size="sm" variant="primary" icon={Plus} aria-expanded={open} aria-label="Skapa nytt" onClick={toggle}><span className="hidden sm:inline">Skapa nytt</span></Button>}>
               {(close) => { const go = (to: string) => { close(); nav(to) }; return <><MenuItem icon={ScanSearch} onClick={() => { s.resetClassify(); go('/klassificering') }}>Klassificering</MenuItem><MenuItem icon={PackagePlus} onClick={() => go('/produkter?ny=1')}>Produkt</MenuItem><MenuItem icon={Ship} onClick={() => go('/forsandelser/ny')}>Försändelse</MenuItem><MenuItem icon={FileSearch} onClick={() => go('/dokument?forsandelse=EGEN')}>Dokumentkontroll</MenuItem><MenuItem icon={ClipboardCheck} onClick={() => { close(); setTask(true) }}>Uppgift</MenuItem></> }}
             </Menu>
-            <Menu width="w-[min(360px,calc(100vw-24px))]" trigger={({ toggle, open }) => <button type="button" aria-label={`Notifikationer, ${unread} olästa`} aria-expanded={open} onClick={toggle} className="relative flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-line-2"><Bell size={17} aria-hidden />{unread > 0 && <span className="tnum absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-err px-1 text-[10px] font-semibold text-white">{unread}</span>}</button>}>
+            <IconButton label={theme === 'mork' ? 'Byt till ljust utseende' : 'Byt till mörkt utseende'} icon={theme === 'mork' ? Sun : Moon} onClick={() => setTheme(theme === 'mork' ? 'ljus' : 'mork')} />
+            <Menu width="w-[min(360px,calc(100vw-24px))]" trigger={({ toggle, open }) => <button type="button" aria-label={`Notifikationer, ${unread} olästa`} aria-expanded={open} onClick={toggle} className="relative flex size-8 items-center justify-center rounded-lg text-ink-2 hover:bg-line-2"><Bell size={17} aria-hidden />{unread > 0 && <span className="tnum absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-err px-1 text-[10px] font-semibold text-on-status">{unread}</span>}</button>}>
               {(close) => <><div className="flex items-center justify-between px-2.5 py-1.5"><p className="font-semibold">Notifikationer</p>{unread > 0 && <button type="button" className="text-[13px] font-medium text-cobalt-700 hover:underline" onClick={() => s.readNotifications()}>Markera alla som lästa</button>}</div><div className="max-h-[60dvh] overflow-y-auto scroll-thin">{s.notifications.slice(0, 20).map((n) => <button key={n.id} type="button" onClick={() => { s.readNotifications(n.id); close(); nav(n.to) }} className="flex w-full gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-canvas"><span className={cls('mt-1.5 size-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-cobalt-600')} /><span className="min-w-0"><span className={cls('block', !n.read && 'font-medium')}>{n.title}</span><span className="block text-[13px] text-ink-2">{n.body}</span><span className="text-xs text-ink-3">{n.kind} · {relative(n.at)}</span></span></button>)}</div></>}
             </Menu>
             <Menu width="w-72" trigger={({ toggle, open }) => <button type="button" aria-label={`Användare: ${user.name}`} aria-expanded={open} onClick={toggle} className="rounded-full"><Avatar initials={user.initials} /></button>}>
@@ -124,7 +127,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <DemoPicker />
       {task && <TaskModal onClose={() => setTask(false)} />}
       <ConfirmModal open={reset} onClose={() => setReset(false)} title="Återställ hela demon?" danger confirm="Återställ demo" text="Produkter, försändelser, dokument, uppgifter, historik och inställningar går tillbaka till ursprungsläget. Egna ändringar försvinner." onConfirm={() => { void s.reset(); nav('/') }} />
-      <div aria-live="polite" className="pointer-events-none fixed top-16 right-4 z-[70] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2">{s.toasts.map((t) => <div key={t.id} className="pointer-events-auto flex animate-rise items-start gap-2.5 rounded-lg border border-line bg-white px-3.5 py-2.5 shadow-pop"><Badge tone={t.kind === 'ok' ? 'ok' : t.kind === 'fel' ? 'err' : 'info'}>{t.kind === 'ok' ? 'Klart' : t.kind === 'fel' ? 'Stopp' : 'Info'}</Badge><p className="min-w-0 flex-1">{t.text}</p><button type="button" aria-label="Stäng meddelandet" onClick={() => s.dismiss(t.id)} className="text-ink-3 hover:text-ink"><X size={15} aria-hidden /></button></div>)}</div>
+      <div aria-live="polite" className="pointer-events-none fixed top-16 right-4 z-[70] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2">{s.toasts.map((t) => <div key={t.id} className="pointer-events-auto flex animate-rise items-start gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 shadow-pop"><Badge tone={t.kind === 'ok' ? 'ok' : t.kind === 'fel' ? 'err' : 'info'}>{t.kind === 'ok' ? 'Klart' : t.kind === 'fel' ? 'Stopp' : 'Info'}</Badge><p className="min-w-0 flex-1">{t.text}</p><button type="button" aria-label="Stäng meddelandet" onClick={() => s.dismiss(t.id)} className="text-ink-3 hover:text-ink"><X size={15} aria-hidden /></button></div>)}</div>
     </div>
   )
 }

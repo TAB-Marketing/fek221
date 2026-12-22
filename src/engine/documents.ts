@@ -330,3 +330,25 @@ export function correctedVersion(docs: DocRecord[], findings: Finding[], at: str
   })
 }
 export const openFindings = (s: Shipment) => s.findings.filter((f) => f.state !== 'Åtgärdad')
+
+/** Ett värde som förekommer för uppgiften, och var det kommer ifrån. */
+export interface UnifyOption { value: string; docs: DocType[]; proposed: boolean; registry: boolean }
+export interface UnifyPlan { field: FieldKey; options: UnifyOption[]; refs: FindingRef[]; suggested: string }
+const same = (a: string, b?: string) => !!b && a.replace(/\s/g, '').toLowerCase() === b.replace(/\s/g, '').toLowerCase()
+/**
+ * Underlag för en genomgående rättning: alla värden som dokumenten anger för samma uppgift.
+ * Ger null när avvikelsen gäller olika slags uppgifter, eftersom ett gemensamt värde då saknar mening.
+ */
+export function unifyPlan(f: Finding): UnifyPlan | null {
+  const fields = new Set(f.refs.filter((r) => r.deviates).map((r) => r.field))
+  if (fields.size !== 1) return null
+  const field = [...fields][0], refs = f.refs.filter((r) => r.field === field && r.value.trim()), options: UnifyOption[] = []
+  for (const r of refs) { const o = options.find((x) => x.value === r.value); if (o) { if (!o.docs.includes(r.type)) o.docs.push(r.type) } else options.push({ value: r.value, docs: [r.type], proposed: false, registry: same(r.value, f.registry) }) }
+  const fix = f.fix.find((x) => x.field === field && x.value.trim())?.value
+  if (fix && !options.some((o) => o.value === fix)) options.push({ value: fix, docs: [], proposed: true, registry: same(fix, f.registry) })
+  if (!refs.length || options.length < 2) return null
+  const suggested = fix ?? options.find((o) => o.registry)?.value ?? [...options].sort((a, b) => b.docs.length - a.docs.length)[0].value
+  return { field, options, refs, suggested }
+}
+/** De dokument som behöver en ny version för att alla ska ange samma värde. */
+export const unifyValues = (plan: UnifyPlan, value: string) => plan.refs.filter((r) => r.value !== value.trim()).map((r) => ({ type: r.type, field: plan.field, value: value.trim() }))

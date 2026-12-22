@@ -7,8 +7,8 @@ import { cls } from '@/lib/format'
 export function Button({ variant = 'secondary', size = 'md', icon: Icon, className, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent'; size?: 'sm' | 'md'; icon?: LucideIcon }) {
   return (
     <button type="button" {...p} className={cls('inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 disabled:opacity-45', size === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5',
-      variant === 'primary' && 'bg-navy-900 text-white hover:bg-navy-800 active:bg-navy-950', variant === 'accent' && 'bg-cobalt-600 text-white hover:bg-cobalt-700',
-      variant === 'secondary' && 'border border-line bg-white text-ink hover:bg-canvas active:bg-line-2', variant === 'ghost' && 'text-ink-2 hover:bg-line-2 hover:text-ink', variant === 'danger' && 'border border-err/25 bg-white text-err hover:bg-err-bg', className)}>
+      variant === 'primary' && 'bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-hover', variant === 'accent' && 'bg-cobalt-600 text-on-accent hover:bg-cobalt-500',
+      variant === 'secondary' && 'border border-line bg-surface text-ink hover:bg-canvas active:bg-line-2', variant === 'ghost' && 'text-ink-2 hover:bg-line-2 hover:text-ink', variant === 'danger' && 'border border-err/25 bg-surface text-err hover:bg-err-bg', className)}>
       {Icon && <Icon size={size === 'sm' ? 14 : 16} strokeWidth={1.9} aria-hidden />}{children}
     </button>
   )
@@ -18,7 +18,7 @@ export function IconButton({ label, icon: Icon, className, ...p }: ButtonHTMLAtt
 }
 export function Card({ title, action, children, className, pad = true, sub }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string; pad?: boolean }) {
   return (
-    <section className={cls('min-w-0 rounded-card border border-line bg-white shadow-card', className)}>
+    <section className={cls('cp-card min-w-0 rounded-card border border-line bg-surface shadow-card', className)}>
       {title && <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pt-3.5 pb-1"><div className="min-w-0 flex-1 basis-44"><h2 className="text-[15px] font-semibold">{title}</h2>{sub && <p className="text-[13px] text-ink-3">{sub}</p>}</div>{action}</header>}
       <div className={pad ? (title ? 'px-5 pt-2 pb-5' : 'p-5') : title ? 'pt-2' : ''}>{children}</div>
     </section>
@@ -47,7 +47,7 @@ export const ProductBadge = ({ s }: { s: ProductStatus }) => <Badge tone={produc
 export const ShipBadge = ({ s }: { s: ShipmentStatus }) => <Badge tone={shipTone[s]} icon={s === 'Kräver åtgärd' ? CircleAlert : s === 'Godkänd internt' ? Check : undefined}>{s}</Badge>
 export const RiskBadge = ({ r }: { r: Risk }) => <Badge tone={r === 'Hög' ? 'err' : r === 'Medel' ? 'warn' : 'neutral'}>{r} risk</Badge>
 
-const inputCls = 'h-9 w-full rounded-lg border border-line bg-white px-3 text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3/50 focus:border-cobalt-600 focus:outline-2 focus:outline-offset-0 focus:outline-cobalt-200 disabled:bg-canvas disabled:text-ink-3'
+const inputCls = 'h-9 w-full rounded-lg border border-line bg-surface px-3 text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3/50 focus:border-cobalt-600 focus:outline-2 focus:outline-offset-0 focus:outline-cobalt-200 disabled:bg-canvas disabled:text-ink-3'
 export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId()
   return <div className={cls('min-w-0', className)}><label htmlFor={id} className="mb-1 block text-[13px] font-medium text-ink-2">{label}</label>{children(id)}{error ? <p role="alert" className="mt-1 text-xs text-err">{error}</p> : hint && <p className="mt-1 text-xs text-ink-3">{hint}</p>}</div>
@@ -79,7 +79,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
   )
 }
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { id: T; label: string }[]; value: T; onChange: (t: T) => void; label: string }) {
-  return <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-lg border border-line bg-canvas p-0.5">{options.map((o) => <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(o.id)} className={cls('h-7 rounded-md px-2.5 text-[13px] font-medium transition-colors', value === o.id ? 'bg-white text-ink shadow-card ring-1 ring-line' : 'text-ink-2 hover:text-ink')}>{o.label}</button>)}</div>
+  return <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-lg border border-line bg-canvas p-0.5">{options.map((o) => <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(o.id)} className={cls('h-7 rounded-md px-2.5 text-[13px] font-medium transition-colors', value === o.id ? 'bg-surface text-ink shadow-card ring-1 ring-line' : 'text-ink-2 hover:text-ink')}>{o.label}</button>)}</div>
 }
 
 function useDialog(open: boolean, close: () => void) {
@@ -112,7 +112,7 @@ export function Modal({ open, onClose, title, sub, children, footer, wide }: { o
   if (!open) return null
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy-950/40 p-0 animate-fade sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cls('flex max-h-[92dvh] w-full animate-rise flex-col rounded-t-xl bg-white shadow-pop outline-none sm:rounded-xl', wide === 'xl' ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cls('flex max-h-[92dvh] w-full animate-rise flex-col rounded-t-xl bg-surface shadow-pop outline-none sm:rounded-xl', wide === 'xl' ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg')}>
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5"><div><h2 className="text-base font-semibold">{title}</h2>{sub && <p className="text-[13px] text-ink-3">{sub}</p>}</div><IconButton label="Stäng" icon={X} onClick={onClose} /></header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scroll-thin">{children}</div>
         {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
@@ -124,7 +124,7 @@ export function Drawer({ open, onClose, title, children, footer, width = 'max-w-
   if (!open) return null
   return createPortal(
     <div className="fixed inset-0 z-40 flex justify-end bg-navy-950/25 animate-fade" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Detaljer'} className={cls('flex h-full w-full animate-slide flex-col bg-white shadow-pop outline-none', width)}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Detaljer'} className={cls('flex h-full w-full animate-slide flex-col bg-surface shadow-pop outline-none', width)}>
         <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5"><div className="min-w-0 flex-1 text-base font-semibold">{title}</div><IconButton label="Stäng" icon={X} onClick={onClose} /></header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scroll-thin">{children}</div>
         {footer && <footer className="flex flex-wrap gap-2 border-t border-line px-5 py-3">{footer}</footer>}
@@ -142,10 +142,10 @@ export function Menu({ trigger, children, align = 'right', width = 'w-60', up }:
     document.addEventListener('mousedown', out); document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
   }, [open])
-  return <div ref={ref} className="relative">{trigger({ open, toggle: () => setOpen(!open) })}{open && <div className={cls('absolute z-30 animate-rise rounded-xl border border-line bg-white p-1.5 shadow-pop', width, align === 'right' ? 'right-0' : 'left-0', up ? 'bottom-full mb-1.5' : 'top-full mt-1.5')}>{children(() => setOpen(false))}</div>}</div>
+  return <div ref={ref} className="relative">{trigger({ open, toggle: () => setOpen(!open) })}{open && <div className={cls('absolute z-30 animate-rise rounded-xl border border-line bg-surface p-1.5 shadow-pop', width, align === 'right' ? 'right-0' : 'left-0', up ? 'bottom-full mb-1.5' : 'top-full mt-1.5')}>{children(() => setOpen(false))}</div>}</div>
 }
 export function MenuItem({ icon: Icon, children, onClick, active, tone }: { icon?: LucideIcon; children: ReactNode; onClick: () => void; active?: boolean; tone?: 'err' }) {
-  return <button type="button" onClick={onClick} className={cls('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-canvas', tone === 'err' && 'text-err')}>{Icon && <Icon size={16} className={tone === 'err' ? '' : 'text-ink-3'} aria-hidden />}<span className="min-w-0 flex-1">{children}</span>{active && <Check size={15} className="text-cobalt-600" aria-label="Vald" />}</button>
+  return <button type="button" onClick={onClick} className={cls('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-canvas', tone === 'err' && 'text-err')}>{Icon && <Icon size={16} className={tone === 'err' ? '' : 'text-ink-3'} aria-hidden />}<span className="min-w-0 flex-1">{children}</span>{active && <Check size={15} className="text-cobalt-700" aria-label="Vald" />}</button>
 }
 
 export type SortDir = 'asc' | 'desc'

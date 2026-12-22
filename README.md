@@ -45,6 +45,18 @@ Presentationsfältet ligger under innehållet och täcker ingenting. Under en pr
 
 Datumet i demon är låst till 22 december 2026 så att siffror och förfallodagar alltid stämmer.
 
+## Utseende
+
+Demon har två utseenden. Det mörka med orange accent är förvalt. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,
+och valet sparas i webbläsaren. Färgerna finns på ett ställe, `src/index.css`. Varning är gul och fel är röd i det mörka läget,
+så att de inte förväxlas med den orange accentfärgen. Dokumentbladen visas alltid som ljusa papper.
+
+## Genomgående rättning
+
+När dokumenten anger olika värden för samma uppgift visar **Gör lika i alla dokument** de värden som förekommer och var de står.
+Användaren väljer ett av dem eller skriver ett nytt. Värdet införs i alla dokument som avviker, som nya versioner, och granskningen körs om.
+Originalen ändras aldrig. Knappen visas bara när avvikelsen gäller en och samma uppgift.
+
 ## Ekonomiska antaganden
 
 Kalkylens grundfall är illustrativt och inte uppmätt hos någon kund. Värdena finns på ett ställe, `src/engine/roi.ts`.
