@@ -188,7 +188,7 @@ export function buildDocs(s: Shipment, products: Product[], clean = false): DocR
 
 /** Senaste gällande version per dokumenttyp. Ej godkända utkast räknas inte in i granskningen. */
 /** Underlag som ClearPort skapat för ett dokument som någon annan utfärdar. Det är inte det utfärdade dokumentet. */
-export const isInstruction = (d: Pick<DocRecord, 'type' | 'source'>) => d.source === 'Skapad' && d.type in DRAFT_ONLY
+export const isInstruction = (d: Pick<DocRecord, 'type' | 'source' | 'draftOnly'>) => d.type in DRAFT_ONLY && (d.source === 'Skapad' || d.draftOnly === true)
 /** Dokument som krävs men saknas. Ett underlag räknas inte som det utfärdade dokumentet. */
 export const missingDocs = (required: DocType[], active: DocRecord[]) => required.filter((t) => !active.some((d) => d.type === t && !isInstruction(d)))
 export function activeDocs(docs: DocRecord[]): DocRecord[] {
@@ -503,7 +503,7 @@ export const DRAFT_ONLY: Partial<Record<DocType, { en: string; sv: string; def: 
   cmr: { en: 'TRANSPORT INSTRUCTION (DRAFT)', sv: 'Underlag till CMR-fraktsedel', def: 'underlaget till fraktsedeln', note: 'Draft instruction to the carrier. Not a consignment note. The CMR note is issued at loading.' },
   coo: { en: 'ORIGIN DETAILS (DRAFT)', sv: 'Underlag till ursprungsintyg', def: 'underlaget till ursprungsintyget', note: 'Draft details for an application. Not a certificate of origin. The certificate is issued by the competent body.' },
 }
-export const docTitle = (d: Pick<DocRecord, 'type' | 'source'>) => (d.source === 'Skapad' && DRAFT_ONLY[d.type]) || DOC[d.type]
+export const docTitle = (d: Pick<DocRecord, 'type' | 'source' | 'draftOnly'>) => ((d.source === 'Skapad' || d.draftOnly) && DRAFT_ONLY[d.type]) || DOC[d.type]
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
 export const creatable = (s?: Shipment, docs: DocRecord[] = []): DocType[] => {
   const issued = new Set(activeDocs(docs).filter((d) => d.type in DRAFT_ONLY && !isInstruction(d)).map((d) => d.type))

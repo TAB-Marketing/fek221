@@ -60,7 +60,7 @@ export function Documents() {
         await idbSet(`file:${key}`, f).catch(() => {})
         const version = Math.max(0, ...[...docs, ...added].filter((d) => d.type === x.type).map((d) => d.version)) + 1
         if (!Object.keys(x.fields).length) blank++
-        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name })
+        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name, ...(x.draft ? { draftOnly: true } : {}) })
       } catch { s.toast(`${f.name} kunde inte läsas. Filen kan vara skadad eller lösenordsskyddad.`, 'fel') }
     }
     if (added.length) {

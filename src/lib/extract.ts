@@ -9,6 +9,8 @@ const TYPE_RULES: [DocType, RegExp][] = [
   ['packing', /packing list|packlista|packsedel/i], ['bl', /bill of lading|konossement|sea waybill/i], ['coo', /certificate of origin|ursprungsintyg|ursprungscertifikat/i], ['cmr', /\bcmr\b|consignment note|fraktsedel/i],
   ['export', /export declaration|exportdeklaration/i], ['import', /import declaration|importdeklaration/i], ['permit', /licen[cs]e|tillstånd|permit/i], ['spec', /data ?sheet|produktblad|specification|datablad/i], ['cert', /certificate|certifikat/i], ['invoice', /invoice|faktura/i],
 ]
+/** Ett underlag som skapats i ClearPort känns igen på rubriken, även när filen laddas upp igen. */
+export const isDraftInstruction = (text: string) => /\b(?:SHIPPING INSTRUCTION|TRANSPORT INSTRUCTION|ORIGIN DETAILS)\s*\(DRAFT\)/i.test(text.split('\n').slice(0, 6).join('\n'))
 /** Rubriken (första raderna) väger tyngst, därefter filnamnet och sist brödtexten. */
 export function detectType(text: string, fileName = ''): DocType | null {
   const head = text.split('\n').slice(0, 6).join('\n')
@@ -94,7 +96,7 @@ function locate(lines: Line[], value: string): Box | undefined {
     return { page: l.page, x, y: Math.min(...use.map((i) => i.y)), w: r - x, h: Math.max(...use.map((i) => i.h)) }
   }
 }
-export async function extractDocument(file: File): Promise<{ type: DocType; fields: Partial<Record<FieldKey, string>>; boxes: Partial<Record<FieldKey, Box>>; text: string }> {
+export async function extractDocument(file: File): Promise<{ type: DocType; fields: Partial<Record<FieldKey, string>>; boxes: Partial<Record<FieldKey, Box>>; text: string; draft: boolean }> {
   const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
   const plain = /\.(txt|csv)$/i.test(file.name) || file.type.startsWith('text/')
   const read = pdf ? await readPdf(await file.arrayBuffer()) : { text: plain ? await file.text() : '', lines: [] as Line[] }
@@ -102,5 +104,5 @@ export async function extractDocument(file: File): Promise<{ type: DocType; fiel
   const fields = extractFields(read.text, type)
   const boxes: Partial<Record<FieldKey, Box>> = {}
   for (const [k, v] of Object.entries(fields)) { const b = locate(read.lines, v!); if (b) boxes[k as FieldKey] = b }
-  return { type, fields, boxes, text: read.text }
+  return { type, fields, boxes, text: read.text, draft: isDraftInstruction(read.text) }
 }

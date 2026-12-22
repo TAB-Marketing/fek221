@@ -18,7 +18,7 @@ export interface ClassificationProvider {
 }
 /** Dokumenttolkning och kontroll. */
 export interface DocumentReviewer {
-  extract(file: File): Promise<Pick<DocRecord, 'type' | 'fields' | 'boxes'> & { text: string }>
+  extract(file: File): Promise<Pick<DocRecord, 'type' | 'fields' | 'boxes'> & { text: string; draft?: boolean }>
   review(input: ReviewInput): Promise<{ checks: Check[]; findings: Finding[] }>
 }
 /** Affärssystem. Skarp version: OAuth i backend, köad synkronisering och idempotenta skrivningar. */

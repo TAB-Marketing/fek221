@@ -46,6 +46,8 @@ export interface DocLine { article: string; description: string; hsCode: string;
 export interface DocRecord {
   /** Varurader, en per produkt. Saknas i dokument som bara anger sammanlagda uppgifter. */
   lines?: DocLine[]
+  /** Sant för ett underlag som laddats upp igen. Det är fortfarande inte det utfärdade dokumentet. */
+  draftOnly?: boolean
   /** Varuraderna dokumentet skapades ur, när dokumenttypen själv inte visar rader. Behövs för att kunna ändra uppgifterna senare. */
   facts?: DocLine[]
   id: string
