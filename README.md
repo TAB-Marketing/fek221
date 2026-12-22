@@ -47,7 +47,7 @@ Datumet i demon är låst till 22 december 2026 så att siffror och förfallodag
 
 ## Enkelhet
 
-Menyn har fyra huvudval: Start, Klassificering, Dokument och Försändelser. Övriga sidor ligger under **Mer**.
+Menyn visar alla elva sidor i fyra grupper.
 Startsidan visar fyra nyckeltal och det som kräver åtgärd. Diagrammen finns under Analys och rapporter.
 Klassificeringen visar tre sätt att lägga in en vara, och de övriga fyra under **Fler sätt**.
 Dokumentgranskningen börjar med en enda ruta för uppladdning.
@@ -55,7 +55,7 @@ Dokumentgranskningen börjar med en enda ruta för uppladdning.
 ## Utseende
 
 Demon har två utseenden. Det mörka med orange accent är förvalt. Solen eller månen i sidhuvudet växlar till det ljusa och tillbaka,
-och valet sparas i webbläsaren. Färgerna finns på ett ställe, `src/index.css`. Varning är gul och fel är röd i det mörka läget,
+och valet sparas i webbläsaren. Färgerna finns på ett ställe, `src/index.css`. Rubriker och stora tal är satta i Outfit, löptext och tabeller i Inter. Varning är gul och fel är röd i det mörka läget,
 så att de inte förväxlas med den orange accentfärgen. Dokumentbladen visas alltid som ljusa papper.
 
 ## Genomgående rättning

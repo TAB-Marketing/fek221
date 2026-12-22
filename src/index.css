@@ -1,8 +1,10 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/outfit';
 
 @theme {
   --font-sans: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-display: 'Outfit Variable', 'Inter Variable', system-ui, sans-serif;
   --color-surface: #ffffff;
   --color-primary: #0b1f3f;
   --color-primary-hover: #13305c;
@@ -154,6 +156,8 @@
   /* Appen fyller fönstret och rullar bara i sina egna ytor. Roten får aldrig rulla. */
   html, body { overflow: clip; }
   body { @apply bg-canvas font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
+  /* Rubriker och stora tal har ett eget typsnitt. Löptext, tabeller och formulär är kvar i Inter. */
+  h1, h2 { font-family: var(--font-display); letter-spacing: 0; }
   button, [role='button'], select, label:has(input[type='checkbox']), summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--color-cobalt-600); outline-offset: 2px; }

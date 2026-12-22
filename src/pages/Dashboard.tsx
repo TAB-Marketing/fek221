@@ -39,12 +39,12 @@ export function Dashboard() {
   const delta = (v: number, prev: number, lowerIsBetter: boolean | null) => { const d = ((v - prev) / prev) * 100, up = d >= 0, good = lowerIsBetter === null ? null : lowerIsBetter !== up; return <p className={cls('tnum mt-1 flex items-center gap-1 text-xs', good === null ? 'text-ink-3' : good ? 'text-ok' : 'text-err')}>{up ? <ArrowUpRight size={13} aria-label="Ökning" /> : <ArrowDownRight size={13} aria-label="Minskning" />}{pct(Math.abs(d))} <span className="text-ink-3">mot november</span></p> }
   return (
     <Page title="Start" sub={`${date(DEMO_TODAY)}${s.unit === 'Alla' ? '' : `, enhet ${s.unit}`}`} actions={<Button variant="accent" icon={Zap} onClick={() => startScenario(0)}>Starta snabbpresentation</Button>}>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((k) => (
-          <Link key={k.label} to={k.to} data-kpi={k.label} className="cp-card rounded-card border border-line bg-surface px-5 py-4 shadow-card transition-colors hover:border-cobalt-600">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr]">
+        {kpis.map((k, i) => (
+          <Link key={k.label} to={k.to} data-kpi={k.label} className={cls('group flex flex-col rounded-card border border-line bg-surface px-5 py-4 shadow-card transition-colors hover:border-cobalt-600', i === 0 ? 'cp-glow sm:col-span-2 xl:col-span-1' : 'cp-card')}>
             <p className="font-medium">{k.label}</p><p className="text-[13px] text-ink-3">{k.hint}</p>
-            <p data-kpi-value className="tnum mt-3 text-[38px] leading-11 font-semibold tracking-[-0.02em]">{num(k.value)}</p>
-            {delta(k.value, k.prev, k.label === 'Aktiva försändelser' ? null : true)}
+            <p data-kpi-value className={cls('tnum font-display mt-auto pt-3 font-semibold tracking-[-0.02em]', i === 0 ? 'text-[56px] leading-[60px]' : 'text-[34px] leading-10')}>{num(k.value)}</p>
+            <div className="flex flex-wrap items-center justify-between gap-x-3">{delta(k.value, k.prev, k.label === 'Aktiva försändelser' ? null : true)}{i === 0 && <span className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-cobalt-700">Visa försändelserna<ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden /></span>}</div>
           </Link>))}
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
@@ -54,7 +54,7 @@ export function Dashboard() {
             {!attention.length && <li className="px-5 py-6 text-ink-2">Inget kräver åtgärd just nu.</li>}
           </ul>
         </Card>
-        <Card title="Produktregistret" sub="Andel med verifierad varukod" action={<Link to="/produkter" className="text-[13px] font-medium text-cobalt-700 hover:underline">Öppna registret</Link>}>
+        <Card title="Produktregistret" sub="Andel med verifierad varukod" action={<Link to="/produkter" className="inline-flex min-h-6 items-center text-[13px] font-medium text-cobalt-700 hover:underline">Öppna registret</Link>}>
           <p className="tnum text-[32px] leading-10 font-semibold tracking-[-0.02em]">{pct(share)}</p>
           <div className="mt-1 mb-4"><Progress value={share} label="Andel verifierade produkter" /></div>
           <dl className="grid grid-cols-2 gap-4">
@@ -64,11 +64,11 @@ export function Dashboard() {
         </Card>
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
-        <Card title="Senaste försändelser" className="xl:col-span-2" pad={false} action={<Link to="/forsandelser" className="text-[13px] font-medium text-cobalt-700 hover:underline">Visa alla</Link>}>
+        <Card title="Senaste försändelser" className="xl:col-span-2" pad={false} action={<Link to="/forsandelser" className="inline-flex min-h-6 items-center text-[13px] font-medium text-cobalt-700 hover:underline">Visa alla</Link>}>
           <Table><thead><tr><Th>Försändelse</Th><Th>Sträcka</Th><Th>Avgång</Th><Th right>Avvikelser</Th><Th>Status</Th></tr></thead>
             <tbody>{[...active].sort((a, b) => (b.id === 'CP-2026-0847' ? 1 : a.id === 'CP-2026-0847' ? -1 : (b.runs.at(-1)?.at ?? '').localeCompare(a.runs.at(-1)?.at ?? ''))).slice(0, 6).map((x) => <tr key={x.id} {...rowProps(() => nav(`/forsandelser/${x.id}`))}><Td className="font-medium">{x.id}</Td><Td className="whitespace-nowrap">{x.fromPlace} till {x.toPlace}</Td><Td className="tnum whitespace-nowrap">{shortDate(x.etd)}</Td><Td right>{openFindings(x).length || '–'}</Td><Td><ShipBadge s={x.status} /></Td></tr>)}</tbody></Table>
         </Card>
-        <Card title="Kommande regeländringar" pad={false} action={<Link to="/regelbevakning" className="text-[13px] font-medium text-cobalt-700 hover:underline">Visa alla</Link>}>
+        <Card title="Kommande regeländringar" pad={false} action={<Link to="/regelbevakning" className="inline-flex min-h-6 items-center text-[13px] font-medium text-cobalt-700 hover:underline">Visa alla</Link>}>
           <ul className="border-t border-line-2">{regs.map((r) => <li key={r.id} className="border-b border-line-2 last:border-0"><Link to={`/regelbevakning/${r.id}`} className="block px-5 py-2.5 hover:bg-canvas focus-visible:outline-offset-[-2px]"><span className="flex items-start justify-between gap-3"><span className="font-medium">{r.title}</span><Badge tone={r.simulated ? 'neutral' : 'info'}>{r.simulated ? 'Simulerad' : 'Verklig'}</Badge></span><span className="tnum text-[13px] text-ink-3">Gäller {date(r.effective)} · {r.match.none ? 'ej beräknat' : `${num(s.products.filter((p) => affects(r, p)).length)} produkter`}</span></Link></li>)}</ul>
         </Card>
       </div>

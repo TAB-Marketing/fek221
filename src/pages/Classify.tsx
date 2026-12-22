@@ -33,7 +33,7 @@ export function Classify() {
   return (
     <Page title="AI-klassificering" sub="Underlag och följdfrågor ger ett motiverat förslag till varukod. Beslutet fattas av en människa." actions={c.phase === 'input' ? <Button variant="primary" icon={ScanSearch} onClick={() => pickDemo(PROFILES[0])}>Testa med exempelprodukt</Button> : <Button icon={RefreshCw} onClick={() => st().resetClassify()}>Ny klassificering</Button>}>
       <ol className="mb-5 flex flex-wrap gap-x-6 gap-y-2 text-[13px]" aria-label="Steg">
-        {['Underlag', 'Följdfrågor', 'Analys', 'Förslag och beslut'].map((x, i) => <li key={x} aria-current={i === stage ? 'step' : undefined} className={cls('flex items-center gap-2', i === stage ? 'font-medium text-ink' : 'text-ink-3')}><span className={cls('tnum flex size-5 items-center justify-center rounded-full text-[11px] font-semibold', i < stage ? 'bg-ok text-on-status' : i === stage ? 'bg-cobalt-600 text-on-accent' : 'bg-line text-ink-2')}>{i < stage ? <Check size={12} aria-hidden /> : i + 1}</span>{x}</li>)}
+        {['Underlag', 'Följdfrågor', 'Analys', 'Förslag och beslut'].map((x, i) => <li key={x} aria-current={i === stage ? 'step' : undefined} className={cls('flex items-center gap-2', i === stage ? 'font-medium text-ink' : 'text-ink-3')}><span className={cls('tnum flex size-5 items-center justify-center rounded-full text-xs font-semibold', i < stage ? 'bg-ok text-on-status' : i === stage ? 'bg-cobalt-600 text-on-accent' : 'bg-line text-ink-2')}>{i < stage ? <Check size={12} aria-hidden /> : i + 1}</span>{x}</li>)}
       </ol>
       {c.phase === 'input' && <InputPhase />}
       {c.phase === 'confirm' && <ConfirmPhase />}
@@ -184,7 +184,7 @@ function Picture({ scanning }: { scanning?: boolean }) {
   return (
     <div className="relative overflow-hidden rounded-lg border border-line bg-canvas">
       <img src={src} alt={c.name || 'Uppladdad produktbild'} className={cls('w-full', known ? 'aspect-square object-cover' : 'max-h-96 object-contain')} />
-      {known && !scanning && p.hotspots.map((h, i) => <span key={h.label} style={{ left: `${h.x}%`, top: `${h.y}%` }} className="tnum absolute flex size-6 -translate-1/2 items-center justify-center rounded-full border-2 border-white bg-cobalt-600 text-[11px] font-semibold text-on-accent shadow-pop" title={h.label}>{i + 1}</span>)}
+      {known && !scanning && p.hotspots.map((h, i) => <span key={h.label} style={{ left: `${h.x}%`, top: `${h.y}%` }} className="tnum absolute flex size-6 -translate-1/2 items-center justify-center rounded-full border-2 border-white bg-cobalt-600 text-xs font-semibold text-on-accent shadow-pop" title={h.label}>{i + 1}</span>)}
       {scanning && <span className="absolute inset-x-0 h-0.5 animate-scanline bg-cobalt-500 shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-cobalt-600)_18%,transparent)]" aria-hidden />}
     </div>
   )
@@ -314,7 +314,7 @@ function Why() {
   const [open, setOpen] = useState(true)
   const product = s.product(c.productId)
   const x = useMemo(() => explain({ profile: p, answers: c.answers, detected: c.detected, assumed: c.assumed, imageKnown: !!p.image && c.image === p.image, ownImage: !!c.image && c.image !== p.image, product: product && product.source !== 'AI-klassificering' ? product : null, ctx: c.ctx, result: r, override: c.override }), [p, c.answers, c.detected, c.assumed, c.image, product, c.ctx, r, c.override])
-  const H = ({ n, children, sub }: { n: number; children: ReactNode; sub?: string }) => <div className="mb-2.5 flex items-baseline gap-2.5"><span className="tnum flex size-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-on-primary">{n}</span><div><h3 className="font-semibold">{children}</h3>{sub && <p className="text-[13px] text-ink-3">{sub}</p>}</div></div>
+  const H = ({ n, children, sub }: { n: number; children: ReactNode; sub?: string }) => <div className="mb-2.5 flex items-baseline gap-2.5"><span className="tnum flex size-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-on-primary">{n}</span><div><h3 className="font-semibold">{children}</h3>{sub && <p className="text-[13px] text-ink-3">{sub}</p>}</div></div>
   const groups = ORIGINS.map((o) => ({ ...o, rows: x.properties.filter((q) => q.origin === o.id) })).filter((g) => g.rows.length || g.empty)
   const general = [...x.general, ...r.notes.filter((n) => !x.missing.includes(n))]
   return (

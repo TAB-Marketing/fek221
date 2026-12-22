@@ -6,4 +6,4 @@ export const LogoMark = ({ size = 28, onDark }: { size?: number; onDark?: boolea
     <path d="m11.5 17 4.4 4.4L28 11.8" stroke={onDark ? 'var(--color-accent-soft)' : 'var(--color-cobalt-600)'} strokeWidth="3.2" />
   </svg>
 )
-export const Logo = ({ onDark }: { onDark?: boolean }) => <span className="inline-flex items-center gap-2.5"><LogoMark size={26} onDark={onDark} /><span className={`text-[17px] font-semibold tracking-[-0.02em] ${onDark ? 'text-white' : 'text-ink'}`}>ClearPort</span></span>
+export const Logo = ({ onDark }: { onDark?: boolean }) => <span className="inline-flex items-center gap-2.5"><LogoMark size={26} onDark={onDark} /><span className={`font-display text-[18px] font-semibold ${onDark ? 'text-white' : 'text-ink'}`}>ClearPort</span></span>

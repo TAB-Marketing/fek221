@@ -16,5 +16,5 @@ export function Thumb({ p, size = 36 }: { p: Pick<Product, 'image' | 'category' 
 }
 export function Code({ c, className }: { c?: string | null; className?: string }) {
   const sim = tariff(c)?.simulated
-  return <span className={cls('tnum whitespace-nowrap', className)}>{code(c)}{sim && <span className="ml-1.5 rounded bg-warn-bg px-1 py-px align-middle text-[10px] font-semibold text-warn" title="Påhittat nummer för demoscenariot">SIMULERAD</span>}</span>
+  return <span className={cls('tnum whitespace-nowrap', className)}>{code(c)}{sim && <span className="ml-1.5 rounded bg-warn-bg px-1 py-px align-middle text-xs font-semibold text-warn" title="Påhittat nummer för demoscenariot">SIMULERAD</span>}</span>
 }

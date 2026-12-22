@@ -61,7 +61,7 @@ export function SearchInput({ value, onChange, placeholder, className }: { value
 export function Checkbox({ checked, onChange, label, indeterminate, hideLabel, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; indeterminate?: boolean; hideLabel?: boolean; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { if (ref.current) ref.current.indeterminate = !!indeterminate }, [indeterminate])
-  return <label className="inline-flex min-h-6 items-center gap-2"><input ref={ref} type="checkbox" disabled={disabled} checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={hideLabel ? label : undefined} className="size-4 shrink-0 accent-cobalt-600" />{!hideLabel && <span>{label}</span>}</label>
+  return <label className={cls('inline-flex min-h-6 items-center gap-2', hideLabel && 'min-w-6 justify-center')}><input ref={ref} type="checkbox" disabled={disabled} checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={hideLabel ? label : undefined} className="size-4 shrink-0 accent-cobalt-600" />{!hideLabel && <span>{label}</span>}</label>
 }
 export function Switch({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; sub?: string; disabled?: boolean }) {
   return (
