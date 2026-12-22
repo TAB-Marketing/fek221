@@ -39,6 +39,8 @@
 }
 @layer base {
   html { -webkit-font-smoothing: antialiased; }
+  /* Appen fyller fönstret och rullar bara i sina egna ytor. Roten får aldrig rulla. */
+  html, body { overflow: clip; }
   body { @apply bg-canvas font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
   button, [role='button'], select, label:has(input[type='checkbox']), summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }

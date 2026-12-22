@@ -1,4 +1,5 @@
 import { zipSync } from 'fflate'
+import { reveal } from '@/lib/scroll'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
 import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, FilePlus2, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -234,7 +235,7 @@ const mark = (t?: 'err' | 'warn') => (t === 'err' ? 'bg-err-bg shadow-[0_0_0_4px
 /** Exempeldokument ritade som ett utskrivet original. Fälten kommer ur samma data som jämförelsemotorn läser. */
 function Paper({ d, flags, focus }: { d: DocRecord; flags: Map<FieldKey, 'err' | 'warn'>; focus: FieldKey | null }) {
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (focus) box.current?.querySelector(`[data-field="${focus}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [focus])
+  useEffect(() => { if (focus) reveal(box.current?.querySelector(`[data-field="${focus}"]`), 'center') }, [focus])
   const have = new Set(DOC_FIELDS[d.type].filter((k) => k in d.fields))
   const V = ({ k, big }: { k: FieldKey; big?: boolean }) => <span data-field={k} title={flags.has(k) ? 'Avviker' : undefined} className={cls('inline-block rounded-sm', big && 'font-semibold', mark(flags.get(k)), focus === k && 'outline-2 outline-offset-4 outline-cobalt-600')}>{d.fields[k] || '(blank)'}</span>
   const block = (k: FieldKey, label?: string) => have.has(k) && <div key={k} className="min-w-0"><p className="text-[10.5px] tracking-wide text-[#6b7280]">{label ?? FIELD[k].en}</p><div className="mt-0.5"><V k={k} /></div></div>

@@ -91,7 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { main.current?.scrollTo(0, 0) }, [key])
   const openPicker = () => useStore.setState({ demo: { ...s.demo, open: true } })
   return (
-    <div className="flex h-dvh">
+    <div className="relative flex h-dvh overflow-clip">
       <a href="#innehall" onClick={(e) => { e.preventDefault(); main.current?.focus() }} className="sr-only z-[70] rounded-lg bg-navy-900 px-3 py-2 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Hoppa till innehållet</a>
       <div className="hidden w-[236px] shrink-0 lg:block"><Sidebar /></div>
       {mobile && <div className="fixed inset-0 z-50 bg-navy-950/50 lg:hidden" onClick={() => setMobile(false)}><div className="relative h-full w-[260px]" onClick={(e) => e.stopPropagation()}><Sidebar onNavigate={() => setMobile(false)} /><IconButton label="Stäng menyn" icon={X} onClick={() => setMobile(false)} className="absolute top-3 right-3 text-white hover:bg-white/10 hover:text-white" /></div></div>}
@@ -117,7 +117,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </Menu>
           </div>
         </header>
-        <main id="innehall" ref={main} tabIndex={-1} className={cls('min-h-0 flex-1 overflow-y-auto scroll-thin', s.demo.scenario !== null ? 'pb-4' : 'pb-16')}>{children}</main>
+        <main id="innehall" ref={main} tabIndex={-1} className={cls('relative min-h-0 flex-1 overflow-y-auto scroll-thin', s.demo.scenario !== null ? 'pb-4' : 'pb-16')}>{children}</main>
         <DemoBar />
       </div>
       {s.demo.scenario === null && <Assistant key={`${loc.pathname.split('/')[1]}`} />}

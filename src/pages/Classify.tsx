@@ -1,4 +1,5 @@
 import { Camera, Check, ChevronDown, CircleCheck, CircleHelp, Database, ExternalLink, FileDown, FileSpreadsheet, FileText, ImageUp, Link2, LoaderCircle, PencilLine, RefreshCw, Save, ScanSearch, Send, Text, UploadCloud, UserRoundCheck, type LucideIcon } from 'lucide-react'
+import { reveal } from '@/lib/scroll'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { COUNTRIES, country, tariff, TARIFF } from '@/data/nomenclature'
@@ -337,7 +338,7 @@ function Why() {
 function ErpPanel() {
   const s = useStore(), c = s.classify, e = c.erp!, p = s.product(c.productId)
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => { box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [])
+  useEffect(() => { reveal(box.current) }, [])
   if (!p) return null
   const rows: [string, string, string][] = [
     ['Artikelnummer', e.before.sku, p.sku], ['Benämning', e.before.name, p.name], ['Varukod', e.before.code ? code(e.before.code) : 'Saknas', code(p.code)],

@@ -1,4 +1,5 @@
 import { DEMO_SHIPMENT } from '@/engine/documents'
+import { reveal } from '@/lib/scroll'
 import { PROFILES } from '@/engine/classify'
 import { SCENARIO_REG } from '@/data/regulations'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
@@ -64,7 +65,10 @@ export const SCENARIOS: Scenario[] = [
   },
 ]
 const QUICK_PRODUCT = 'P00001'
-const into = (testid: string, block: ScrollLogicalPosition = 'start') => typeof document !== 'undefined' && setTimeout(() => document.querySelector(`[data-testid="${testid}"]`)?.scrollIntoView({ block, behavior: 'smooth' }), 120)
+/** Väntar tills vyn har ritats om, rullar dit och rättar läget en gång till när innehållet har växt klart. */
+const into = (testid: string, block: 'start' | 'center' = 'start', onlyIfHidden = false) => { if (typeof document === 'undefined') return; const go = () => reveal(document.querySelector(`[data-testid="${testid}"]`), block, 'auto', onlyIfHidden); setTimeout(go, 120); setTimeout(go, 420) }
+/** Börjar överst och rullar bara om målet inte får plats, vilket händer på smala skärmar. */
+const top = (testid: string) => { if (typeof document === 'undefined') return; document.getElementById('innehall')?.scrollTo({ top: 0 }); into(testid, 'start', true) }
 const phase = (p: 'questions' | 'result') => () => { if (s().classify.profileId) s().setClassify({ phase: s().classify.result || p === 'questions' ? p : 'questions' }) }
 /**
  * Ett sammanhängande kundfall på ungefär 90 sekunder. Samma artikel följer med hela vägen:
@@ -80,12 +84,12 @@ export const QUICK: Scenario = {
     { title: 'ClearPort ställer följdfrågor', say: 'Frågorna gäller det som en bild inte kan visa. Svaren avgör vilken kod som föreslås.', route: '/klassificering', show: phase('questions'), run: async () => { for (const [k, v] of Object.entries(chair.preset)) { if (s().classify.answers[k]) continue; s().setClassify({ answers: { ...s().classify.answers, [k]: v } }); await wait(240) } } },
     { title: 'En varukod föreslås med motivering', say: 'Förslaget visar vägen genom tulltaxan, bortvalda alternativ och det som fortfarande saknas. Analysen är simulerad.', route: '/klassificering', show: phase('result'), run: async () => { await s().runClassify(); into('forklaring') } },
     { title: 'Förslaget godkänns internt', say: 'En människa fattar beslutet. Vyn visar vad som ändras i affärssystemet.', route: '/klassificering', show: phase('result'), run: () => s().approveClassification() },
-    { title: 'Affärssystemet uppdateras', say: 'Den godkända koden skrivs tillbaka till Dynamics 365. Anslutningen är simulerad och fungerar utan internet.', route: '/klassificering', show: phase('result'), run: () => s().syncClassification() },
-    { title: 'Transportdokumenten granskas', say: 'Faktura, packlista, konossement och produktblad jämförs med varandra och med produktregistret.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, run: async () => { s().loadDemoDocs(); await wait(900); await s().runReview() } },
+    { title: 'Affärssystemet uppdateras', say: 'Den godkända koden skrivs tillbaka till Dynamics 365. Anslutningen är simulerad och fungerar utan internet.', route: '/klassificering', show: () => { phase('result')(); into('erp-steg', 'center', true) }, run: async () => { into('erp-steg', 'center', true); await s().syncClassification(); into('erp-steg', 'center', true) } },
+    { title: 'Transportdokumenten granskas', say: 'Faktura, packlista, konossement och produktblad jämförs med varandra och med produktregistret.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => top('sammanfattning'), run: async () => { s().loadDemoDocs(); await wait(900); await s().runReview(); top('sammanfattning') } },
     { title: 'Fem avvikelser identifieras', say: 'Packlistan anger 6 450 kg. Fakturan och produktregistret anger 6 200 kg. Uppgiften markeras i alla berörda dokument.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => { if (s().findingsOf(DEMO_SHIPMENT).some((f) => f.id === 'NETTOVIKT')) { s().setReview({ selected: 'NETTOVIKT' }); into('jamforelse', 'center') } }, run: () => { s().setReview({ selected: 'NETTOVIKT' }); into('jamforelse', 'center') } },
-    { title: 'Avvikelserna hanteras', say: 'Leverantören skickar rättade dokument. Originalen sparas och samma kontroller körs om från början.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, run: async () => { s().setReview({ selected: null }); s().loadCorrected(); await wait(700); await s().runReview(true) } },
+    { title: 'Avvikelserna hanteras', say: 'Leverantören skickar rättade dokument. Originalen sparas och samma kontroller körs om från början.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => top('sammanfattning'), run: async () => { top('sammanfattning'); s().setReview({ selected: null }); s().loadCorrected(); await wait(700); await s().runReview(true); top('sammanfattning') } },
     { title: 'Noll kvarvarande avvikelser', say: 'Resultatet visar värdena före och efter. Försändelsen är klar för intern granskning. Ingen myndighet har godkänt något.', route: `/dokument?forsandelse=${DEMO_SHIPMENT}`, show: () => { into('resultat') }, run: () => { s().setReview({ selected: null }); into('resultat') } },
-    { title: 'Den ekonomiska nyttan', say: '200 försändelser i månaden och 10 minuter sparade per kontroll ger 10 338 kr per månad efter licens. Antagandena är illustrativa.', route: '/analys?flik=roi', run: () => s().setRoi(ROI_DEFAULT) },
+    { title: 'Den ekonomiska nyttan', say: '200 försändelser i månaden och 10 minuter sparade per kontroll ger 10 338 kr per månad efter licens. Antagandena är illustrativa.', route: '/analys?flik=roi', show: () => into('roi-netto', 'center', true), run: () => { s().setRoi(ROI_DEFAULT); into('roi-netto', 'center', true) } },
   ],
 }
 export const ALL_SCENARIOS: Scenario[] = [QUICK, ...SCENARIOS]
