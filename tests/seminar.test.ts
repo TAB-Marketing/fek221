@@ -148,3 +148,21 @@ describe('genomgående rättning', () => {
     for (const f of s().findingsOf(DEMO_SHIPMENT)) { const p = unifyPlan(f); if (p) expect(new Set(p.refs.map((r) => r.field)).size).toBe(1) }
   })
 })
+
+describe('granskningens anmärkningar', () => {
+  it('räknar in merkostnaden när kontrollen tar längre tid med ClearPort', () => {
+    const r = roi({ ...ROI_DEFAULT, minutes: 15, minutesAfter: 20 })
+    expect(r.saved).toBe(-5)
+    expect(Math.round(r.net)).toBe(Math.round(-(200 * 5 / 60) * 400 - 2995))
+  })
+  it('behåller markeringen av antagna svar när analysen körs om med en ny uppgift', async () => {
+    const q = chair.questions.map((x) => x.id), [first, second] = q
+    s().resetClassify('text'); s().chooseProfile(chair.id, { method: 'text', name: 'Stol', sourceText: '', ctx })
+    useStore.setState({ classify: { ...s().classify, answers: {} } })
+    await s().runClassify(chair.preset)
+    expect(s().classify.assumed).toEqual(expect.arrayContaining([first, second]))
+    await s().runClassify({ [first]: chair.preset[first] })
+    expect(s().classify.assumed).not.toContain(first)
+    expect(s().classify.assumed).toContain(second)
+  }, 20000)
+})

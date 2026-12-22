@@ -17,7 +17,8 @@ export const ROI_PRESETS: { id: string; label: string; patch: Partial<RoiInput> 
 ]
 export function roi(i: RoiInput) {
   const hoursBefore = (i.shipments * i.minutes) / 60
-  const saved = Math.max(0, i.minutes - i.minutesAfter)
+  /** Negativt när kontrollen tar längre tid med ClearPort. Då räknas merkostnaden in. */
+  const saved = i.minutes - i.minutesAfter
   const hours = (i.shipments * saved) / 60
   const admin = hours * i.hourly
   const errorsBefore = i.shipments * (i.errorRate / 100)

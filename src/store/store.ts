@@ -549,7 +549,7 @@ export const useStore = create<State>()((set, get) => {
     runClassify: async (answers) => {
       const run = ++lock.classify, c = get().classify, p = profileFor(c.profileId!)
       const a = { ...c.answers, ...answers }
-      set({ classify: { ...c, answers: a, assumed: Object.keys(answers ?? {}).filter((k) => !c.answers[k]), phase: 'analysing', step: 0, result: null, done: {}, override: undefined, erp: undefined } })
+      set({ classify: { ...c, answers: a, assumed: [...c.assumed.filter((k) => !(answers && k in answers)), ...Object.keys(answers ?? {}).filter((k) => !c.answers[k])], phase: 'analysing', step: 0, result: null, done: {}, override: undefined, erp: undefined } })
       for (let i = 0; i < CLASSIFY_STEPS.length; i++) { set({ classify: { ...get().classify, step: i } }); await wait(620); if (run !== lock.classify) return }
       const result = await classifier.classify(p, a, c.ctx, get().settings.ai.threshold)
       if (run !== lock.classify) return

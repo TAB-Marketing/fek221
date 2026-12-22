@@ -49,7 +49,7 @@
   @keyframes slide { from { opacity: 0; transform: translateX(24px) } }
   @keyframes scanline { 0%, 100% { top: 4% } 50% { top: 94% } }
 }
-/* Två utseenden. Det mörka är förvalt. Det ljusa finns kvar och går att välja i sidhuvudet.
+/* Två utseenden med samma blå accent. Det mörka är förvalt. Det ljusa finns kvar och går att välja i sidhuvudet.
    Ett element med data-theme="ljus" inuti den mörka sidan får tillbaka de ljusa färgerna, vilket dokumentbladen använder. */
 :root, [data-theme='ljus'] {
   --color-surface: #ffffff;
@@ -102,53 +102,53 @@
   color-scheme: light;
 }
 [data-theme='mork'] {
-  --color-surface: #1d1511;
-  --color-primary: #f7f0ea;
-  --color-primary-hover: #e4d8cd;
-  --color-on-primary: #1a110c;
-  --color-on-accent: #1a0f08;
-  --color-on-status: #14100c;
-  --color-accent-soft: #ff9a57;
-  --color-nav-active: #ff8534;
-  --color-on-nav-active: #1a0f08;
-  --color-desk: #0c0806;
-  --color-navy-950: #070403;
-  --color-navy-900: #0d0806;
-  --color-navy-800: #24170f;
-  --color-navy-700: #3a2618;
-  --color-cobalt-700: #ffa25e;
-  --color-cobalt-600: #ff8534;
-  --color-cobalt-500: #ff9a57;
-  --color-cobalt-200: #7a4420;
-  --color-cobalt-100: #45260f;
-  --color-cobalt-50: #2b1a0f;
-  --color-ink: #f7f0ea;
-  --color-ink-2: #d2c4b8;
-  --color-ink-3: #a89a8e;
-  --color-line: #3b2b22;
-  --color-line-2: #2a1e17;
-  --color-canvas: #120c09;
+  --color-surface: #121a2b;
+  --color-primary: #f1f5fb;
+  --color-primary-hover: #dbe3f0;
+  --color-on-primary: #0b1220;
+  --color-on-accent: #ffffff;
+  --color-on-status: #0b1220;
+  --color-accent-soft: #8fb0ff;
+  --color-nav-active: #2a54d6;
+  --color-on-nav-active: #ffffff;
+  --color-desk: #070b13;
+  --color-navy-950: #05080f;
+  --color-navy-900: #080d18;
+  --color-navy-800: #172338;
+  --color-navy-700: #243556;
+  --color-cobalt-700: #93b4ff;
+  --color-cobalt-600: #3565f0;
+  --color-cobalt-500: #4f7bf5;
+  --color-cobalt-200: #2c4690;
+  --color-cobalt-100: #1c2c5c;
+  --color-cobalt-50: #16213f;
+  --color-ink: #f1f5fb;
+  --color-ink-2: #c3cde0;
+  --color-ink-3: #93a0b8;
+  --color-line: #27334b;
+  --color-line-2: #1b2538;
+  --color-canvas: #0a0f1a;
   --color-ok: #5fe3a1;
-  --color-ok-bg: #0f2e20;
+  --color-ok-bg: #0d2b24;
   --color-warn: #ffd54a;
-  --color-warn-bg: #362b0a;
+  --color-warn-bg: #33290c;
   --color-err: #ff8078;
-  --color-err-bg: #3b1513;
+  --color-err-bg: #3a161a;
   --radius-card: 18px;
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -28px rgb(0 0 0 / 0.9);
   --shadow-pop: 0 18px 44px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.06);
-  --chart-1: #ec7a30;
-  --chart-2: #2bb38a;
-  --chart-3: #7396ee;
-  --chart-4: #d06aa6;
-  --chart-5: #a8a33c;
-  --area-a: 0.6;
+  --chart-1: #6a96f2;
+  --chart-2: #d06aa6;
+  --chart-3: #a8a33c;
+  --chart-4: #8a7be0;
+  --chart-5: #2bb38a;
+  --area-a: 0.5;
   --area-b: 0.02;
-  --map-sea: #150e0a;
-  --map-land: #2c1f17;
-  --map-shore: #4a3729;
-  --map-route: #8a7767;
-  --scroll: #4a382d;
+  --map-sea: #0c1322;
+  --map-land: #1c2740;
+  --map-shore: #34435f;
+  --map-route: #6f7f9c;
+  --scroll: #34415a;
   color-scheme: dark;
 }
 @layer base {
@@ -171,11 +171,11 @@
 }
 .recharts-wrapper :focus { outline: none; }
 
-/* Mörkt utseende: varm glöd bakom innehållet, paneler med svag övertoning och en fristående sidomeny. */
-[data-theme='mork'] body { background: radial-gradient(1000px 520px at 88% -12%, rgb(240 122 43 / 0.17), transparent 62%), radial-gradient(760px 520px at -6% 108%, rgb(95 227 161 / 0.05), transparent 60%), var(--color-canvas); }
-[data-theme='mork'] .cp-card { background: linear-gradient(180deg, #231913, #1a120e); }
-[data-theme='mork'] .cp-glow { background: radial-gradient(60% 120% at 100% 0%, rgb(240 122 43 / 0.5), transparent 72%), linear-gradient(180deg, #231913, #1a120e); }
+/* Mörkt utseende: svalt blått sken bakom innehållet, paneler med svag övertoning och en fristående sidomeny. */
+[data-theme='mork'] body { background: radial-gradient(1000px 520px at 88% -12%, rgb(53 101 240 / 0.2), transparent 62%), radial-gradient(760px 520px at -6% 108%, rgb(95 227 161 / 0.05), transparent 60%), var(--color-canvas); }
+[data-theme='mork'] .cp-card { background: linear-gradient(180deg, #151e31, #101828); }
+[data-theme='mork'] .cp-glow { background: radial-gradient(60% 120% at 100% 0%, rgb(53 101 240 / 0.5), transparent 72%), linear-gradient(180deg, #151e31, #101828); }
 [data-theme='mork'] .cp-rail { padding: 12px 0 12px 12px; }
-[data-theme='mork'] .cp-rail .cp-side { border-radius: 20px; border: 1px solid var(--color-line); background: linear-gradient(180deg, #1c130e, #0d0806); }
+[data-theme='mork'] .cp-rail .cp-side { border-radius: 20px; border: 1px solid var(--color-line); background: linear-gradient(180deg, #111a2c, #080d18); }
 [data-theme='mork'] .cp-top { background: transparent; border-color: var(--color-line-2); }
 [data-theme='mork'] .cp-bar { border-top: 1px solid var(--color-line); }
