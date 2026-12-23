@@ -1,10 +1,11 @@
 import type { jsPDF } from 'jspdf'
 import type { Classification } from '@/engine/classify'
-import { DOC, DOC_FIELDS, FIELD } from '@/engine/documents'
+import { DOC_FIELDS, docTitle, FIELD, LINE_FIELDS, LINE_LABEL, shownLines } from '@/engine/documents'
 import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
 import { code, date, duty } from './format'
+import { rateLabel } from './rate'
 
 const load = async () => new (await import('jspdf')).jsPDF({ unit: 'mm', format: 'a4' })
 // Standardfonterna i PDF klarar Latin-1. Hårda mellanslag och typografiska tecken byts ut.
@@ -16,17 +17,47 @@ const foot = (d: jsPDF, text: string) => { d.setFontSize(7.5).setTextColor(110).
 export async function documentPdf(doc: DocRecord): Promise<Blob> {
   const d = await load(), f = doc.fields
   d.setFillColor(...NAVY).rect(0, 0, 210, 3, 'F')
-  d.setFont('helvetica', 'bold').setFontSize(17).text(DOC[doc.type].en, 18, 22)
+  d.setFont('helvetica', 'bold').setFontSize(17).text(docTitle(doc).en, 18, 22)
   d.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(110).text(t('Fictitious document for demonstration purposes only'), 18, 27.5).setTextColor(0)
   let y = 38
   for (const k of DOC_FIELDS[doc.type]) {
     if (!f[k]) continue
-    d.setFont('helvetica', 'bold').setFontSize(9.5).text(`${FIELD[k].en}:`, 18, y)
-    const lines = d.setFont('helvetica', 'normal').splitTextToSize(t(f[k]!), 118) as string[]
-    d.text(lines, 72, y)
+    const lines = d.setFont('helvetica', 'normal').setFontSize(9.5).splitTextToSize(t(f[k]!), 118) as string[]
+    // Långa uppgifter får inte hamna utanför sidan
+    if (y + 5 * lines.length > 280) { d.addPage(); y = 20 }
+    d.setFont('helvetica', 'bold').text(`${FIELD[k].en}:`, 18, y)
+    d.setFont('helvetica', 'normal').text(lines, 72, y)
     y += 5 * lines.length + 3.5
     d.setDrawColor(228).line(18, y - 4.6, 192, y - 4.6)
   }
+  // Varurader, en per produkt, så att antal och vikt per artikel står kvar i den nedladdade filen
+  const cols = LINE_FIELDS[doc.type]
+  const shown = shownLines(doc)
+  if (cols && shown) {
+    // En riktig tabell, så att filen går att läsa rad för rad när den laddas upp igen
+    const share = { article: 25, description: 50, hsCode: 20, origin: 22, quantity: 20, unitPrice: 24, netWeight: 22, amount: 22 }
+    const all = cols.reduce((a, k) => a + share[k], 0), width = (k: keyof typeof share) => (share[k] / all) * 166
+    const right = (k: string) => k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount'
+    const row = (cells: string[][], bold: boolean) => {
+      d.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(8)
+      let x = 26
+      cols.forEach((k, i) => { d.text(cells[i], right(k) ? x + width(k) - 2 : x, y, right(k) ? { align: 'right' } : {}); x += width(k) })
+      y += 3.8 * Math.max(...cells.map((c) => c.length)) + 1.8
+      d.setDrawColor(228).line(18, y - 4, 192, y - 4)
+    }
+    const wrap = (s: string, k: keyof typeof share) => d.splitTextToSize(t(s), width(k) - 3) as string[]
+    const head = () => { d.setFont('helvetica', 'bold').setFontSize(8).text('#', 18, y); row(cols.map((k) => wrap(LINE_LABEL[k], k)), true) }
+    if (y + 24 > 280) { d.addPage(); y = 20 }
+    d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3)); y += 6
+    head()
+    shown.forEach((l, i) => {
+      d.setFont('helvetica', 'normal').setFontSize(8)
+      const cells = cols.map((k) => wrap(l[k] || '-', k))
+      if (y + 3.8 * Math.max(...cells.map((c) => c.length)) > 280) { d.addPage(); y = 20; head() }
+      d.setFont('helvetica', 'normal').setFontSize(8).text(String(i + 1), 18, y); row(cells, false)
+    })
+  }
+  if (doc.source === 'Skapad' && doc.note) d.setFont('helvetica', 'italic').setFontSize(8.5).text(d.splitTextToSize(t(doc.note), 174) as string[], 18, y + 10 > 278 ? (d.addPage(), 20) : y + 10)
   foot(d, `ClearPort demo. Fictitious parties and goods. Version ${doc.version}.`)
   return d.output('blob')
 }
@@ -57,7 +88,7 @@ export async function classificationPdf(x: { name: string; image?: string; origi
   const img = x.image ? await toPng(x.image) : null
   if (img) d.addImage(img, 'JPEG', 144, 16, 48, 48)
   row('Produkt', x.name); row('Riktning', x.direction); row('Ursprung', x.origin); row('Sträcka', `${x.from} till ${x.to}`)
-  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Indikativ tullsats', duty(r.duty)); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
+  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Tullsats', `${duty(r.duty)} (${rateLabel(x.override?.code ?? r.taric ?? r.code)})`); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
   if (x.override) { h('Motivering till manuell ändring'); p(x.override.reason || 'Ingen motivering angiven.') }
   h('Motivering till förslaget'); r.reasons.forEach((s) => p(`- ${s}`))
   if (r.specialist) { h('Kräver mänsklig bedömning'); p(r.specialist) }

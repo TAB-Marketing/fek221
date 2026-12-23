@@ -41,14 +41,25 @@ export type FieldKey =
   | 'origin' | 'hsCode' | 'unitPrice' | 'total' | 'currency' | 'incoterm' | 'portLoad' | 'portDischarge' | 'container' | 'material' | 'features'
 
 export interface Box { page: number; x: number; y: number; w: number; h: number }
+/** En varurad i ett dokument. Värdena är text, precis som de står i dokumentet. */
+export interface DocLine { article: string; description: string; hsCode: string; origin: string; quantity: string; unitPrice: string; netWeight: string; amount: string }
+/** Hur säkert varuraderna i en uppladdad fil är lästa. Varje punkt i `issues` blir en varning i granskningen. */
+export interface LineReading { issues: string[]; /** Frakt, rabatt och liknande som ingår i totalbeloppet men inte är varor. */ extra?: number; /** Sant när en människa har kontrollerat raderna. */ confirmed?: boolean; /** Summor som räknats ur raderna, eftersom dokumentet inte anger dem. */ derived?: FieldKey[] }
 export interface DocRecord {
+  reading?: LineReading
+  /** Varurader, en per produkt. Saknas i dokument som bara anger sammanlagda uppgifter. */
+  lines?: DocLine[]
+  /** Sant för ett underlag som laddats upp igen. Det är fortfarande inte det utfärdade dokumentet. */
+  draftOnly?: boolean
+  /** Varuraderna dokumentet skapades ur, när dokumenttypen själv inte visar rader. Behövs för att kunna ändra uppgifterna senare. */
+  facts?: DocLine[]
   id: string
   shipmentId: string
   type: DocType
   fields: Partial<Record<FieldKey, string>>
   version: number
   state: 'Original' | 'Korrigerad version' | 'Utkast' | 'Godkänt utkast'
-  source: 'Demo' | 'Uppladdad'
+  source: 'Demo' | 'Uppladdad' | 'Skapad'
   createdAt: string
   createdBy: string
   note?: string
@@ -57,7 +68,7 @@ export interface DocRecord {
   boxes?: Partial<Record<FieldKey, Box>>
 }
 
-export type FindingCode = 'NETTOVIKT' | 'BRUTTOVIKT' | 'KOLLIN' | 'URSPRUNG' | 'ANTAL' | 'ARTIKEL' | 'KLASSIFICERING' | 'BESKRIVNING' | 'PARTER' | 'BELOPP' | 'LEVERANSVILLKOR' | 'SAKNAT_DOKUMENT' | 'DATUM'
+export type FindingCode = 'NETTOVIKT' | 'BRUTTOVIKT' | 'KOLLIN' | 'URSPRUNG' | 'ANTAL' | 'ARTIKEL' | 'KLASSIFICERING' | 'BESKRIVNING' | 'PARTER' | 'BELOPP' | 'LEVERANSVILLKOR' | 'SAKNAT_DOKUMENT' | 'DATUM' | 'RADER'
 export interface FindingRef { docId: string; type: DocType; field: FieldKey; value: string; location: string; deviates: boolean }
 export interface Finding {
   id: string
@@ -65,6 +76,8 @@ export interface Finding {
   severity: 'Kritiskt fel' | 'Varning'
   title: string
   what: string
+  /** Samma innehåll som `what`, uppdelat när avvikelsen gäller flera saker. */
+  points?: string[]
   refs: FindingRef[]
   registry?: string
   consequence: string
@@ -118,6 +131,16 @@ export interface Shipment {
   runs: ReviewRun[]
   inject: FindingCode[]
 }
+
+export interface FreightParty { name: string; address: string; country: string; contact: string; email: string }
+/** Uppgifterna som skickas till en transportör. Oberoende av vilken transportör eller samlingstjänst som tar emot dem. */
+export interface BookingRequest {
+  shipmentId: string; carrierId: string; mode: Mode; incoterm: string; date: string; from: string; to: string
+  sender: FreightParty; receiver: FreightParty
+  goods: { description: string; packages: number; packageType: string; grossKg: number; hsCodes: string[]; invoiceNo: string; packingListNo: string }
+  volumeM3: number; dangerousGoods: boolean; note: string
+}
+export interface FreightBooking { ref: string; carrier: string; status: 'Bokad' | 'Avbokad'; simulated: boolean; request: BookingRequest; at: string; by: string; cancelledAt?: string; cancelledBy?: string }
 
 export interface Comment { id: string; ref: string; user: string; at: string; text: string }
 export interface Task {

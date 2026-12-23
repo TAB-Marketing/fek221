@@ -63,7 +63,7 @@ export function generateShipments(products: Product[]): Shipment[] {
       packages: Math.max(2, Math.ceil(weight / 260)), status, ownerId: USERS[[2, 4, 1][n % 3]].id, findings: [], reviewed: status !== 'Utkast', runs: [], inject,
     }
     if (inject.length) {
-      const res = reviewDocuments({ docs: buildDocs(s, ps), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps) })
+      const res = reviewDocuments({ docs: buildDocs(s, ps), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps), expected: s.lines.map((l, i) => ({ sku: ps[i].sku, qty: l.qty })) })
       s.findings = res.findings
       s.status = statusFromFindings(s)
       s.runs = [{ at: `${addDays(DEMO_TODAY, -(n % 5) - 1)}T10:${String(n % 60).padStart(2, '0')}:00`, user: 'Automatisk kontroll', checks: res.checks.length, passed: res.checks.filter((c) => c.status === 'Godkänd').length, findings: res.findings.length, label: 'Första kontroll' }]

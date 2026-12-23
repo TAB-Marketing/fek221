@@ -7,7 +7,7 @@ import { FAMILY } from '@/data/products'
 import { code, date, duty, num } from '@/lib/format'
 import { DEMO_TODAY } from '@/lib/date'
 import type { State } from '@/store/store'
-import { activeDocs, DOC, openFindings, requiredDocs } from './documents'
+import { activeDocs, DOC, missingDocs, openFindings, requiredDocs } from './documents'
 import { missingQuestions } from './classify'
 import { profileFor } from './profiles'
 
@@ -61,7 +61,7 @@ export function answer(q: string, c: AssistantContext, st: State): Answer {
       const miss = st.shipments.filter((s) => isActive(s) && openFindings(s).some((f) => f.code === 'SAKNAT_DOKUMENT'))
       return { text: `${miss.length} försändelser saknar minst ett dokument. Öppna en försändelse för att se vilket.`, links: miss.slice(0, 5).map(sl) }
     }
-    const have = new Set(activeDocs(st.docsOf(ship.id)).map((d) => d.type)), miss = requiredDocs(ship).filter((d) => !have.has(d))
+    const miss = missingDocs(requiredDocs(ship), activeDocs(st.docsOf(ship.id)))
     return miss.length ? { text: `${ship.id} saknar ${miss.length} av ${requiredDocs(ship).length} dokument.`, list: miss.map((d) => DOC[d].sv), links: [{ label: 'Ladda upp dokument', to: `/dokument?forsandelse=${ship.id}` }] } : { text: `Alla dokument på listan finns för ${ship.id}.`, links: [{ label: 'Öppna dokumenten', to: `/dokument?forsandelse=${ship.id}` }] }
   }
   if (/flagg|risk|varför.*försändelse|vad är fel|stoppad/.test(t)) {
@@ -81,7 +81,7 @@ export function answer(q: string, c: AssistantContext, st: State): Answer {
     if (prod) {
       const tl = tariff(prod.code ?? prod.suggested), fam = FAMILY.get(prod.family)
       if (!prod.code) return { text: `${prod.sku} har ingen registrerad kod.${prod.suggested ? ` Det finns ett förslag: ${code(prod.suggested)}.` : ''}`, list: prod.material ? undefined : ['Material saknas och behövs för ett förslag.'], links: [pl(prod)], flag: 'info' }
-      return { text: `${prod.sku} är registrerad på ${code(prod.code)}: ${tl?.text ?? 'text saknas i demoutdraget'}.`, list: [`Material: ${prod.material ?? 'saknas'}. Användning: ${prod.usage.toLowerCase()}.`, `Indikativ tullsats: ${duty(prod.duty)}.`, `${prod.reason}.`, ...(prod.suggested && kn8(prod.suggested) !== kn8(prod.code) ? [`Föreslagen kod är ${code(prod.suggested)}, eftersom varugruppen ${fam?.name.toLowerCase()} normalt hör dit.`] : [])], links: [pl(prod)], flag: prod.status === 'Verifierad' ? undefined : 'specialist' }
+      return { text: `${prod.sku} är registrerad på ${code(prod.code)}: ${tl?.text ?? 'text saknas i demoutdraget'}.`, list: [`Material: ${prod.material ?? 'saknas'}. Användning: ${prod.usage.toLowerCase()}.`, `Tullsats: ${duty(prod.duty)} (${tl?.rate.status === 'official' ? 'från TARIC' : 'ej verifierad'}).`, `${prod.reason}.`, ...(prod.suggested && kn8(prod.suggested) !== kn8(prod.code) ? [`Föreslagen kod är ${code(prod.suggested)}, eftersom varugruppen ${fam?.name.toLowerCase()} normalt hör dit.`] : [])], links: [pl(prod)], flag: prod.status === 'Verifierad' ? undefined : 'specialist' }
     }
     return { text: 'Jag behöver veta vilken produkt du menar. Öppna produkten eller skriv artikelnumret, till exempel KS-4120.', links: [{ label: 'Öppna produktregistret', to: '/produkter' }], flag: 'info' }
   }
