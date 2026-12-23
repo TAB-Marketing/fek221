@@ -1,4 +1,5 @@
 import { addDays, DEMO_TODAY } from '@/lib/date'
+import { ROI_DEFAULT } from '@/engine/roi'
 import { rng } from '@/lib/rng'
 
 export interface Day { date: string; docs: number; errors: number; classifications: number; shipments: number }
@@ -15,13 +16,16 @@ export function generateDays(): Day[] {
     const docs = Math.round((26 + 24 * t) * season * work * (0.85 + r.next() * 0.3))
     return {
       date, docs, errors: Math.round(docs * (0.122 - 0.062 * t) * (0.6 + r.next() * 0.8)),
-      classifications: Math.round((11 + 13 * t) * season * work * (0.75 + r.next() * 0.5)), shipments: Math.round((3.4 + 2.2 * t) * season * work * (0.7 + r.next() * 0.6)),
+      classifications: Math.round((11 + 13 * t) * season * work * (0.75 + r.next() * 0.5)), shipments: Math.round((5.4 + 3.6 * t) * season * work * (0.7 + r.next() * 0.6)),
     }
   })
 }
-/** Antagen handläggningstid per moment, i minuter. Redovisas öppet i gränssnittet. */
-export const TIME_MODEL = { perDocument: 9, perClassification: 14 }
-export const savedHours = (d: Pick<Day, 'docs' | 'classifications'>) => (d.docs * TIME_MODEL.perDocument + d.classifications * TIME_MODEL.perClassification) / 60
+/**
+ * Antagen kontrolltid per försändelse i minuter, samma antagande som kalkylens grundfall.
+ * Illustrativa värden som redovisas öppet i gränssnittet.
+ */
+export const TIME_MODEL = { before: ROI_DEFAULT.minutes, after: ROI_DEFAULT.minutesAfter }
+export const savedHours = (d: Pick<Day, 'shipments'>) => (d.shipments * (TIME_MODEL.before - TIME_MODEL.after)) / 60
 
 export const ERROR_TYPES = [
   { key: 'Vikt', share: 0.27 }, { key: 'Varubeskrivning', share: 0.23 }, { key: 'Ursprung', share: 0.18 }, { key: 'Kollin och antal', share: 0.17 }, { key: 'Varukod', share: 0.15 },

@@ -24,12 +24,14 @@ describe('klassificering', () => {
 describe('ROI', () => {
   it('räknar grundfallet rätt', () => {
     const r = roi(ROI_DEFAULT)
-    expect(r.year).toBeCloseTo(730_200)
-    expect(r.roi).toBeCloseTo(244.4, 1)
+    expect(r.hours).toBeCloseTo(100 / 3)
+    expect(r.net).toBeCloseTo(10338.33, 2)
+    expect(r.year).toBeCloseTo(124060)
+    expect(r.roi).toBeCloseTo(345.2, 1)
   })
   it('visar förlust när effekten uteblir', () => {
-    const r = roi({ ...ROI_DEFAULT, timeSaving: 0, errorReduction: 0 })
-    expect(r.year).toBe(-24_900 * 12)
+    const r = roi({ ...ROI_DEFAULT, minutesAfter: 15 })
+    expect(r.year).toBe(-2_995 * 12)
     expect(r.payback).toBeNull()
   })
 })

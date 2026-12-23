@@ -1,11 +1,16 @@
+import { rateFor, type Rate } from './tulldata'
+
 /**
  * Utdrag ur KN-strukturen som demon använder. Koderna följer KN 2026, men texterna är förkortade
- * och tullsatserna är INDIKATIVA (tredjelandstull, utan förmåner eller särskilda åtgärder).
+ * och satserna här är bara reservvärden. `tariff` ersätter dem med satsen ur TARIC-filen (npm run tulldata) och märker dem annars som ej verifierade.
  * `duty: null` betyder att demon medvetet inte anger någon sats utan hänvisar till Tulltaxan.
  * `taric: null` betyder att de två sista siffrorna måste fastställas i Tulltaxan.
  * I drift ersätts modulen av en TariffSource, se services/ports.ts.
  */
 export interface TariffLine { text: string; duty: number | null; taric: string | null; simulated?: boolean; retired?: boolean }
+
+/** En rad ur utdraget med besked om var tullsatsen kommer ifrån. */
+export interface RatedLine extends TariffLine { rate: Rate }
 
 export const RULE_VERSION = 'KN 2026 · demoutdrag'
 
@@ -40,22 +45,22 @@ export const TARIFF: Record<string, TariffLine> = {
   '84713000': { text: 'Bärbara datorer, vikt högst 10 kg', duty: 0, taric: '8471300000' },
   '84714100': { text: 'Andra datorer med centralenhet samt in- och utenhet i samma hölje', duty: 0, taric: null },
   '64039996': { text: 'Skor med överdel av läder, täcker inte ankeln, för män', duty: 8, taric: null },
-  '64039998': { text: 'Skor med överdel av läder, täcker inte ankeln, för kvinnor', duty: 8, taric: null },
+  '64039998': { text: 'Skor med överdel av läder, täcker inte ankeln, för kvinnor', duty: 7, taric: null },
   '64039196': { text: 'Skor med överdel av läder, täcker ankeln, för män', duty: 8, taric: null },
   '64035995': { text: 'Skor med yttersula och överdel av läder, för män', duty: 8, taric: null },
   '96170000': { text: 'Termosflaskor och andra vakuumkärl', duty: 6.7, taric: '9617000000' },
   '73239300': { text: 'Hushållsartiklar av rostfritt stål', duty: 3.2, taric: '7323930090' },
   '39249000': { text: 'Hushållsartiklar av plast, andra', duty: 6.5, taric: null },
   '76151080': { text: 'Hushållsartiklar av aluminium, andra', duty: 6, taric: null },
-  '85183000': { text: 'Hörlurar och öronsnäckor, även kombinerade med mikrofon', duty: null, taric: null },
+  '85183000': { text: 'Hörlurar och öronsnäckor, även kombinerade med mikrofon', duty: 0, taric: null },
   '85176200': { text: 'Apparater för mottagning, omvandling och sändning av tal, bild eller data', duty: 0, taric: null },
   '61161020': { text: 'Handskar av trikå, överdragna med gummi', duty: 8, taric: '6116102091' },
-  '61161080': { text: 'Handskar av trikå, överdragna med plast', duty: 8, taric: null },
+  '61161080': { text: 'Handskar av trikå, överdragna med plast', duty: 8.9, taric: null },
   '42032910': { text: 'Skyddshandskar av läder', duty: 9, taric: null },
   '40151900': { text: 'Handskar av gummi, andra', duty: 2.7, taric: null },
-  '82032000': { text: 'Tänger, avbitare och liknande handverktyg', duty: 2.7, taric: null },
-  '82041100': { text: 'Skruvnycklar, inte ställbara', duty: 2.7, taric: null },
-  '82054000': { text: 'Skruvmejslar', duty: 2.7, taric: null },
+  '82032000': { text: 'Tänger, avbitare och liknande handverktyg', duty: 1.7, taric: null },
+  '82041100': { text: 'Skruvnycklar, inte ställbara', duty: 1.7, taric: null },
+  '82054000': { text: 'Skruvmejslar', duty: 3.7, taric: null },
   '84672110': { text: 'Borrmaskiner, handhållna, batteridrivna', duty: 2.7, taric: null },
   '84716060': { text: 'Tangentbord', duty: 0, taric: null },
   '84716070': { text: 'Andra in- och utenheter, exempelvis datormöss', duty: 0, taric: null },
@@ -76,9 +81,13 @@ export const TARIFF: Record<string, TariffLine> = {
 }
 
 export const norm = (c?: string | null) => (c ?? '').replace(/\s/g, '')
-export const tariff = (c?: string | null): TariffLine | undefined => {
+export const tariff = (c?: string | null): RatedLine | undefined => {
   const n = norm(c)
-  return TARIFF[n] ?? TARIFF[n.slice(0, 8)]
+  const t = TARIFF[n] ?? TARIFF[n.slice(0, 8)]
+  if (!t) return undefined
+  if (t.simulated) return { ...t, rate: { status: 'simulated', duty: null } }
+  const rate = rateFor(n.length === 10 ? n : n.slice(0, 8))
+  return { ...t, duty: rate.status === 'unverified' ? t.duty : rate.duty, rate }
 }
 export const kn8 = (c?: string | null) => norm(c).slice(0, 8)
 

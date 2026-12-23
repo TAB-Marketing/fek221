@@ -55,3 +55,19 @@ export const parseNumber = (s?: string | null): number | null => {
   const n = Number(t)
   return Number.isFinite(n) ? n : null
 }
+
+/**
+ * Tal som en människa skriver i ett formulär. Mellanslag är tusentalsavgränsare och ett ensamt
+ * komma eller en ensam punkt är alltid decimaltecken, så 1.234 är 1,234 och aldrig 1 234.
+ */
+export const formNumber = (s?: string | null): number | null => {
+  if (!s) return null
+  let t = s.replace(/[^\d.,-]/g, '')
+  if (!/\d/.test(t)) return null
+  const lastC = t.lastIndexOf(','), lastD = t.lastIndexOf('.')
+  if (lastC > -1 && lastD > -1) t = lastC > lastD ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
+  else if ((t.match(/[.,]/g) ?? []).length > 1) t = t.replace(/[.,]/g, '')
+  else t = t.replace(',', '.')
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}

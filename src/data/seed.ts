@@ -28,7 +28,7 @@ export const seedAudit = (): AuditEntry[] => {
     a(0, '08:14', 'Automatisk kontroll', 'Dokument', 'Dokumentkontroll genomförd', 'CP-2026-0812', { link: '/forsandelser/CP-2026-0812', after: '3 avvikelser', docs: ['Handelsfaktura', 'Packlista', 'Konossement'] }),
     a(1, '15:41', 'Johan Åkesson', 'Uppgift', 'Uppgift skapad', 'Stäm av vikt och ursprung i CP-2026-0812', { link: '/uppgifter' }),
     a(1, '13:22', 'Elin Sandberg', 'Klassificering', 'Klassificering godkänd internt', 'KS-4120 Kontorsstol Ergo 300', { link: '/produkter?produkt=P00001', before: '9401 71 00', after: '9401 39 00', ai: '9401 39 00 (94 %)', decision: 'Godkänd av människa' }),
-    a(1, '10:03', 'Johan Åkesson', 'Försändelse', 'Status ändrad', 'CP-2026-0854', { link: '/forsandelser/CP-2026-0854', before: 'Klar för internt godkännande', after: 'Godkänd internt', decision: 'Godkänd av människa' }),
+    a(1, '10:03', 'Johan Åkesson', 'Försändelse', 'Status ändrad', 'CP-2026-0854', { link: '/forsandelser/CP-2026-0854', before: 'Klar för intern granskning', after: 'Godkänd internt', decision: 'Godkänd av människa' }),
     a(2, '16:48', 'Elin Sandberg', 'Klassificering', 'AI-förslag ändrat', 'Datorryggsäck Origo 300', { before: '4202 92 98', after: '4202 92 91', ai: '4202 92 98 (61 %)', decision: 'Ändrad av människa' }),
     a(2, '09:12', 'Alexander Hvittfeldt', 'Uppgift', 'Uppgift skapad', 'Begär komplett dokumentuppsättning för CP-2026-0847', { link: '/uppgifter' }),
     a(4, '14:30', 'Automatisk kontroll', 'Regelbevakning', 'Produkter flaggade', 'REG-118', { link: '/regelbevakning/REG-118', after: '12 produkter' }),
@@ -76,6 +76,7 @@ export const seedIntegrations = (): Integration[] => {
     i('shopify', 'Shopify', H, 'Produkter, varianter och order till länder utanför EU.', ['Produkter', 'Order']), i('woo', 'WooCommerce', H, 'Produkter och order.', ['Produkter', 'Order']),
     i('tulltaxan', 'Tullverkets Tulltaxan', T, 'Fildistribution med varukoder, tullsatser och bestämmelser.', ['Varukoder', 'Tullsatser', 'Bestämmelser'], 'Kräver konfigurering'), i('taric', 'EU TARIC', T, 'Unionens integrerade tulltaxa.', ['Varukoder', 'Åtgärder'], 'Kräver konfigurering'), i('a2m', 'EU Access2Markets', T, 'Villkor och tullsatser för export.', ['Exportvillkor', 'Ursprungsregler'], 'Kräver konfigurering'),
     i('dhl', 'DHL', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('ups', 'UPS', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('fedex', 'FedEx', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('postnord', 'PostNord', L, 'Sändningar i Norden.', ['Sändningar', 'Spårning']),
+    i('dfds', 'DFDS', L, 'Bokning av vägtransporter i Europa.', ['Bokningar']),
     i('maersk', 'Maersk', L, 'Containerstatus och ankomsttider.', ['Containrar', 'Ankomsttider'], 'Simulerat ansluten', [{ at: at(1, '06:00'), text: 'Uppdatering av ankomsttider', count: 61, ok: true }]),
   ]
 }

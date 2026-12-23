@@ -52,7 +52,7 @@ export function generateShipments(products: Product[]): Shipment[] {
     if (idx < delivered) { status = 'Levererad'; etd = addDays(DEMO_TODAY, -transit - 3 - Math.round((delivered - idx) * 1.6)) }
     else {
       const roll = (n * 7) % 20
-      status = inject.length ? 'Pågående granskning' : n > 866 ? 'Utkast' : roll < 7 ? 'Under transport' : roll < 11 ? 'Godkänd internt' : roll < 14 ? 'Klar för internt godkännande' : 'Pågående granskning'
+      status = inject.length ? 'Pågående granskning' : n > 866 ? 'Utkast' : roll < 7 ? 'Under transport' : roll < 11 ? 'Godkänd internt' : roll < 14 ? 'Klar för intern granskning' : 'Pågående granskning'
       etd = status === 'Under transport' ? addDays(DEMO_TODAY, -r.int(1, Math.max(1, transit - 1))) : addDays(DEMO_TODAY, r.int(3, 40))
     }
     const value = Math.round(unique.reduce((s, l, i) => s + l.qty * ps[i].price * 0.62, 0) / 100) * 100
@@ -63,7 +63,7 @@ export function generateShipments(products: Product[]): Shipment[] {
       packages: Math.max(2, Math.ceil(weight / 260)), status, ownerId: USERS[[2, 4, 1][n % 3]].id, findings: [], reviewed: status !== 'Utkast', runs: [], inject,
     }
     if (inject.length) {
-      const res = reviewDocuments({ docs: buildDocs(s, ps), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps) })
+      const res = reviewDocuments({ docs: buildDocs(s, ps), products: ps, required: requiredDocs(s), expectedNet: weightOf(s, ps), expected: s.lines.map((l, i) => ({ sku: ps[i].sku, qty: l.qty })) })
       s.findings = res.findings
       s.status = statusFromFindings(s)
       s.runs = [{ at: `${addDays(DEMO_TODAY, -(n % 5) - 1)}T10:${String(n % 60).padStart(2, '0')}:00`, user: 'Automatisk kontroll', checks: res.checks.length, passed: res.checks.filter((c) => c.status === 'Godkänd').length, findings: res.findings.length, label: 'Första kontroll' }]
@@ -86,7 +86,7 @@ export function statusFromFindings(s: Shipment): ShipmentStatus {
   if (open.some((f) => f.severity === 'Kritiskt fel')) return 'Kräver åtgärd'
   if (open.some((f) => f.code === 'SAKNAT_DOKUMENT')) return 'Väntar på dokument'
   if (open.length) return 'Pågående granskning'
-  return 'Klar för internt godkännande'
+  return 'Klar för intern granskning'
 }
 export const isActive = (s: Shipment) => s.status !== 'Levererad'
 

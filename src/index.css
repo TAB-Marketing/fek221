@@ -1,8 +1,36 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/outfit';
 
 @theme {
+  --color-page: #ffffff;
+  --color-side: #ffffff;
+  --color-on-side: #101828;
+  --color-side-2: #5b6577;
+  --color-side-hover: #f2f4f7;
+  --color-side-line: #e4e7ec;
+  --color-h1: #2457e6;
+  --color-h1-bg: #edf2fe;
+  --color-h2: #0b7a6c;
+  --color-h2-bg: #e6f5f2;
+  --color-h3: #7440c9;
+  --color-h3-bg: #f2ecfc;
+  --color-h4: #a85a08;
+  --color-h4-bg: #fdf2e3;
+  --color-h5: #b8336a;
+  --color-h5-bg: #fcebf1;
   --font-sans: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-display: 'Outfit Variable', 'Inter Variable', system-ui, sans-serif;
+  --color-surface: #ffffff;
+  --color-primary: #0b1f3f;
+  --color-primary-hover: #13305c;
+  --color-on-primary: #ffffff;
+  --color-on-accent: #ffffff;
+  --color-on-status: #ffffff;
+  --color-accent-soft: #7fa2ff;
+  --color-nav-active: rgb(255 255 255 / 0.12);
+  --color-on-nav-active: #ffffff;
+  --color-desk: #eceef2;
   --color-navy-950: #081730;
   --color-navy-900: #0b1f3f;
   --color-navy-800: #13305c;
@@ -37,9 +65,147 @@
   @keyframes slide { from { opacity: 0; transform: translateX(24px) } }
   @keyframes scanline { 0%, 100% { top: 4% } 50% { top: 94% } }
 }
+/* Två utseenden. Det ljusa med vit bakgrund är förvalt, det mörka väljs i sidhuvudet. Varje område har en egen färg (h1 till h5).
+   Ett element med data-theme="ljus" inuti den mörka sidan får de ljusa färgerna, vilket dokumentbladen använder. */
+:root, [data-theme='ljus'] {
+  --color-page: #ffffff;
+  --color-side: #ffffff;
+  --color-on-side: #101828;
+  --color-side-2: #5b6577;
+  --color-side-hover: #f2f4f7;
+  --color-side-line: #e4e7ec;
+  --color-h1: #2457e6;
+  --color-h1-bg: #edf2fe;
+  --color-h2: #0b7a6c;
+  --color-h2-bg: #e6f5f2;
+  --color-h3: #7440c9;
+  --color-h3-bg: #f2ecfc;
+  --color-h4: #a85a08;
+  --color-h4-bg: #fdf2e3;
+  --color-h5: #b8336a;
+  --color-h5-bg: #fcebf1;
+  --color-surface: #ffffff;
+  --color-primary: #0b1f3f;
+  --color-primary-hover: #13305c;
+  --color-on-primary: #ffffff;
+  --color-on-accent: #ffffff;
+  --color-on-status: #ffffff;
+  --color-accent-soft: #7fa2ff;
+  --color-nav-active: rgb(255 255 255 / 0.12);
+  --color-on-nav-active: #ffffff;
+  --color-desk: #eceef2;
+  --color-navy-950: #081730;
+  --color-navy-900: #0b1f3f;
+  --color-navy-800: #13305c;
+  --color-navy-700: #1d4277;
+  --color-cobalt-700: #1a45bd;
+  --color-cobalt-600: #2457e6;
+  --color-cobalt-500: #4675f0;
+  --color-cobalt-200: #c3d3fb;
+  --color-cobalt-100: #e1e9fd;
+  --color-cobalt-50: #f1f5fe;
+  --color-ink: #101828;
+  --color-ink-2: #475467;
+  --color-ink-3: #667085;
+  --color-line: #e4e7ec;
+  --color-line-2: #eef0f3;
+  --color-canvas: #f7f8fa;
+  --color-ok: #12724a;
+  --color-ok-bg: #eaf6f0;
+  --color-warn: #a34a05;
+  --color-warn-bg: #fdf3e7;
+  --color-err: #b3261e;
+  --color-err-bg: #fdeeed;
+  --radius-card: 10px;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.22), 0 2px 6px rgb(16 24 40 / 0.08);
+  --chart-1: #2457e6;
+  --chart-2: #c2660c;
+  --chart-3: #0d8f7f;
+  --chart-4: #8a4fd0;
+  --chart-5: #c23a6b;
+  --area-a: 0.16;
+  --area-b: 0.03;
+  --map-sea: #eef3fb;
+  --map-land: #ffffff;
+  --map-shore: #d5dce8;
+  --map-route: #7d93b8;
+  --scroll: #cfd4dc;
+  color-scheme: light;
+}
+[data-theme='mork'] {
+  --color-page: #0a0f1a;
+  --color-side: #080d18;
+  --color-on-side: #ffffff;
+  --color-side-2: #b9c3d6;
+  --color-side-hover: rgb(255 255 255 / 0.07);
+  --color-side-line: rgb(255 255 255 / 0.1);
+  --color-h1: #8fb0ff;
+  --color-h1-bg: #1a2850;
+  --color-h2: #4fd1bd;
+  --color-h2-bg: #0f2e2c;
+  --color-h3: #b79cf5;
+  --color-h3-bg: #261f47;
+  --color-h4: #f0b55a;
+  --color-h4-bg: #33260f;
+  --color-h5: #f08bb4;
+  --color-h5-bg: #3a1a2b;
+  --color-surface: #121a2b;
+  --color-primary: #f1f5fb;
+  --color-primary-hover: #dbe3f0;
+  --color-on-primary: #0b1220;
+  --color-on-accent: #ffffff;
+  --color-on-status: #0b1220;
+  --color-accent-soft: #8fb0ff;
+  --color-nav-active: #2a54d6;
+  --color-on-nav-active: #ffffff;
+  --color-desk: #070b13;
+  --color-navy-950: #05080f;
+  --color-navy-900: #080d18;
+  --color-navy-800: #172338;
+  --color-navy-700: #243556;
+  --color-cobalt-700: #93b4ff;
+  --color-cobalt-600: #3565f0;
+  --color-cobalt-500: #4f7bf5;
+  --color-cobalt-200: #2c4690;
+  --color-cobalt-100: #1c2c5c;
+  --color-cobalt-50: #16213f;
+  --color-ink: #f1f5fb;
+  --color-ink-2: #c3cde0;
+  --color-ink-3: #93a0b8;
+  --color-line: #27334b;
+  --color-line-2: #1b2538;
+  --color-canvas: #0a0f1a;
+  --color-ok: #5fe3a1;
+  --color-ok-bg: #0d2b24;
+  --color-warn: #ffd54a;
+  --color-warn-bg: #33290c;
+  --color-err: #ff8078;
+  --color-err-bg: #3a161a;
+  --radius-card: 18px;
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -28px rgb(0 0 0 / 0.9);
+  --shadow-pop: 0 18px 44px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --chart-1: #6a96f2;
+  --chart-2: #d06aa6;
+  --chart-3: #a8a33c;
+  --chart-4: #8a7be0;
+  --chart-5: #2bb38a;
+  --area-a: 0.5;
+  --area-b: 0.02;
+  --map-sea: #0c1322;
+  --map-land: #1c2740;
+  --map-shore: #34435f;
+  --map-route: #6f7f9c;
+  --scroll: #34415a;
+  color-scheme: dark;
+}
 @layer base {
   html { -webkit-font-smoothing: antialiased; }
-  body { @apply bg-canvas font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
+  /* Appen fyller fönstret och rullar bara i sina egna ytor. Roten får aldrig rulla. */
+  html, body { overflow: clip; }
+  body { @apply bg-page font-sans text-[14px] leading-5 text-ink; font-feature-settings: 'cv11', 'ss03'; }
+  /* Rubriker och stora tal har ett eget typsnitt. Löptext, tabeller och formulär är kvar i Inter. */
+  h1, h2 { font-family: var(--font-display); letter-spacing: 0; }
   button, [role='button'], select, label:has(input[type='checkbox']), summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--color-cobalt-600); outline-offset: 2px; }
@@ -47,8 +213,17 @@
   ::selection { background: var(--color-cobalt-200); }
 }
 @utility tnum { font-variant-numeric: tabular-nums; }
-@utility scroll-thin { scrollbar-width: thin; scrollbar-color: #cfd4dc transparent; }
+@utility scroll-thin { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 .recharts-wrapper :focus { outline: none; }
+
+/* Mörkt utseende: svalt blått sken bakom innehållet, paneler med svag övertoning och en fristående sidomeny. */
+[data-theme='mork'] body { background: radial-gradient(1000px 520px at 88% -12%, rgb(53 101 240 / 0.2), transparent 62%), radial-gradient(760px 520px at -6% 108%, rgb(95 227 161 / 0.05), transparent 60%), var(--color-canvas); }
+[data-theme='mork'] .cp-card { background: linear-gradient(180deg, #151e31, #101828); }
+[data-theme='mork'] .cp-glow { background: radial-gradient(60% 120% at 100% 0%, rgb(53 101 240 / 0.5), transparent 72%), linear-gradient(180deg, #151e31, #101828); }
+[data-theme='mork'] .cp-rail { padding: 12px 0 12px 12px; }
+[data-theme='mork'] .cp-rail .cp-side { border-radius: 20px; border: 1px solid var(--color-line); background: linear-gradient(180deg, #111a2c, #080d18); }
+[data-theme='mork'] .cp-top { background: transparent; border-color: var(--color-line-2); }
+[data-theme='mork'] .cp-bar { border-top: 1px solid var(--color-line); }
