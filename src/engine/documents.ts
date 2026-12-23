@@ -615,6 +615,8 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
 export interface DocRequest { to: string; how: string; subject: string; body: string }
 /** Dokument som utfärdas av någon annan och därför begärs i stället för att skapas. */
 export const requestable = (t: DocType) => t in DRAFT_ONLY
+/** Dokumenten som går att begära när ingen försändelse är vald, i den ordning de visas. */
+export const REQUESTABLE: DocType[] = ['bl', 'cmr', 'coo']
 /**
  * Uppgifterna en begäran ska bära: det som står i den gällande fakturan och packlistan, även när de kommer utifrån.
  * Försändelsen och registret fyller bara i det som dokumenten saknar. Skiljer sig dokumenten åt gäller fakturan.
@@ -628,6 +630,11 @@ export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[
     const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
     out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article); return { article: l.article, description: l.description, hsCode: l.hsCode || o?.hsCode || '', origin: l.origin || o?.origin || '', quantity: raw(l.quantity), unitPrice: raw(l.unitPrice || o?.unitPrice), netWeight: raw(l.netWeight || o?.netWeight) } })
   }
+  else if (src.length && out.lines.length <= 1) {
+    // Dokument utan radkolumner anger varan i huvudet. Det blir en rad, men bara när det inte finns flera produkter att slå ihop.
+    const v = (k: FieldKey) => src.map((d) => d.fields[k]).filter(Boolean).at(-1) ?? ''
+    if (v('description') || v('quantity')) out.lines = [{ article: v('article'), description: v('description'), hsCode: v('hsCode'), origin: v('origin'), quantity: raw(v('quantity')), unitPrice: raw(v('unitPrice')), netWeight: raw(v('netWeight')) }]
+  }
   return out
 }
 /**
@@ -635,6 +642,11 @@ export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[
  * och ansöker om ursprungsintyget, så begäran går dit. Vid export går den till transportören eller handelskammaren.
  */
 export function requestFor(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
+  const r = requestText(type, facts, s, invoiceNo)
+  // Utan försändelse är riktningen okänd. Då pekas ingen mottagare ut, och texten säger vem det brukar vara.
+  return s ? r : { ...r, to: 'Den som utfärdar dokumentet', how: `Ingen försändelse är vald, så ClearPort vet inte om det gäller import eller export. Vid import går begäran till leverantören. Vid export går den till ${type === 'coo' ? 'handelskammaren' : type === 'bl' ? 'rederiet eller speditören' : 'transportören'}. Anpassa texten efter mottagaren.` }
+}
+function requestText(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
   const f = facts.fields, imp = s?.direction === 'Import', ref = s?.id ?? 'our shipment'
   const goods = docLines(facts).map((l, i) => `${i + 1}. ${[l.article, l.description, l.hsCode && `HS ${l.hsCode}`, l.origin && `origin ${l.origin}`, l.quantity, l.netWeight && `net ${l.netWeight}`].filter(Boolean).join(', ')}`)
   const row = (label: string, v?: string) => (v?.trim() ? [`${label}: ${v.trim()}`] : [])

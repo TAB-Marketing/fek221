@@ -359,6 +359,12 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(f.lines[0].quantity).toBe('77')
     expect(body).toContain('Annan Säljare Ltd., Ningbo, China')
     expect(body).toContain('Gross weight: 9 999 kg')
+    // Uppladdade dokument utan rader och utan försändelse: varan står i huvudet och blir en rad.
+    const head = (type: 'invoice' | 'packing') => ({ ...up[0], id: type, type, lines: undefined, fields: { docNo: 'X-1', seller: 'Nordtest Oy, Finland', description: 'Wooden toy blocks', quantity: '100 pcs', netWeight: '250 kg', grossWeight: '270 kg', origin: 'Finland' } })
+    const lone = e.requestFacts([head('invoice'), head('packing')])
+    expect(lone.lines).toHaveLength(1)
+    expect(lone.lines[0]).toMatchObject({ description: 'Wooden toy blocks', quantity: '100', netWeight: '250', origin: 'Finland' })
+    expect(e.requestFor('bl', lone).body).toContain('Wooden toy blocks')
     // Utan dokument utifrån är uppgifterna desamma som i skapandet.
     expect(e.requestFacts(r.docs, r.ship, r.products)).toEqual(e.factsFor(r.docs, r.ship, r.products))
   })
@@ -374,6 +380,10 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(bl.body).toContain(`Gross weight: ${r.facts.fields.grossWeight}`)
     expect(coo.body).not.toContain('Port of loading')
     const out = { ...r.ship, direction: 'Export' as const }
+    const none = e.requestFor('bl', r.facts)
+    expect(none.to).toBe('Den som utfärdar dokumentet')
+    expect(none.how).toContain('import eller export')
+    for (const l of r.facts.lines) expect(none.body).toContain(l.article)
     expect(e.requestFor('bl', r.facts, out).to).toBe('Rederiet eller speditören')
     expect(e.requestFor('cmr', r.facts, out).to).toBe('Transportören')
     expect(e.requestFor('coo', r.facts, out).to).toBe('Handelskammaren')
