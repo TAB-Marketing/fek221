@@ -112,11 +112,12 @@ Tullsatserna kommer från kommissionens TARIC-filer för december 2026, publicer
 Saknas filen används värdena i `src/data/nomenclature.ts`, och de märks då **Sats ej verifierad**. Så uppdateras datan:
 
 1. Ladda ner `Duties Import 01-99.xlsx` och gärna `Nomenclature EN.xlsx` från [TARIC-mappen på CIRCABC](https://circabc.europa.eu/w/browse/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b).
-2. Kör `npm run tulldata -- "Duties Import 01-99.xlsx" "Nomenclature EN.xlsx"`.
-3. Kör `npm test`, granska ändringen i `src/data/tulldata.json` och bygg om.
+2. Ladda också ner `Geographical areas composition.xlsx` och `Measure exclusions.xlsx`. De behövs för förmåner som gäller landgrupper, till exempel GSP. Utan undantagen skulle Indien visas som berättigat till GSP för varor där landet är undantaget.
+3. Kör `npm run tulldata -- "Duties Import 01-99.xlsx" "Nomenclature EN.xlsx" "Geographical areas composition.xlsx" "Measure exclusions.xlsx"`.
+4. Kör `npm test`, granska ändringen i `src/data/tulldata.json` och bygg om.
 
 Bara registrets koder sparas, så den fristående filen fungerar utan internet. Demons datum avgör vilken sats som gäller.
-Filen uppdateras inte av sig själv. Filen gäller KN 2026, så läs in en ny efter 1 januari 2027. Förmåner för landgrupper (till exempel GSP), kvoter, tullbefrielser,
+Filen uppdateras inte av sig själv. Filen gäller KN 2026, så läs in en ny efter 1 januari 2027. Appen visar när ursprungslandet kan ha rätt till lägre tull, men alltid som en möjlighet som normalt kräver ursprungsbevis. Kvoter, tullbefrielser,
 importkontroller samt avgifterna för lågvärdesförsändelser läses inte in. Demons kalkyl räknar bara med den vanliga tullen.
 
 | Källa | Innehåll | Villkor |

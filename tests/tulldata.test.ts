@@ -1,10 +1,10 @@
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { TARIFF, tariff } from '@/data/nomenclature'
-import { codeExists, covers, originMeasures, rateFor, TARIFF_DATA, type TariffData } from '@/data/tulldata'
+import { codeExists, covers, originMeasures, preferences, rateFor, TARIFF_DATA, type TariffData } from '@/data/tulldata'
 import { classify, profile } from '@/engine/classify'
 import { rateLabel } from '@/lib/rate'
-import { fileDate, readDuties, readNomenclature, readSheet, toIso } from '../scripts/tulldata/taric'
+import { fileDate, readAreas, readDuties, readExclusions, readNomenclature, readSheet, toIso } from '../scripts/tulldata/taric'
 
 /** Påhittade rader i kommissionens kolumnordning. De prövar inläsningen och är inte tullsatser. */
 const HEAD = ['Goods code', 'Add code', 'Order No.', 'Start date', 'End date', 'RED_IND', 'Origin', 'Measure type', 'Legal base', 'Duty', 'Origin code', 'Meas. type code']
@@ -48,10 +48,36 @@ describe('tulldata med källa', () => {
     expect(rateFor('9405423990', '2026-12-22', data)).toMatchObject({ status: 'official', duty: 2 })
     expect(rateFor('64039996', '2026-12-22', data)).toMatchObject({ status: 'official', duty: null, text: '5.000 % MAX 2.000 EUR/p/st' })
   })
-  it('visar förmåner och tilläggstullar för just ursprungslandet', () => {
+  it('visar tilläggstullar för just ursprungslandet', () => {
     expect(originMeasures('94013900', 'CN', '2026-12-22', data)).toMatchObject([{ type: '552', text: '2 olika satser, beror på tillverkare eller TARIC-nummer', legal: 'R0002/26' }])
-    expect(originMeasures('94013900', 'VN', '2026-12-22', data)).toMatchObject([{ type: '142', text: '0 %' }])
     expect(originMeasures('94013900', 'IN', '2026-12-22', data)).toEqual([])
+  })
+  it('visar en förmån som möjlig när landet ingår i landgruppen och inte är undantaget', () => {
+    const areas = readAreas([['Country group'], ['2020', '01-01-1984', 'EN', '', 'GSP', 'IN', 'IN', 'India', '01-01-1984'], ['2020', '01-01-1984', 'EN', '', 'GSP', 'VN', 'VN', 'Viet Nam', '01-01-1984', '31-12-2020'], ['1011', '01-01-1984', 'EN', '', 'ERGA OMNES', 'IN', 'IN', 'India', '01-01-1984']])
+    const gsp = (code: string, duty: string) => row(code, '01-01-2026', '31-12-2026', '2020', '142', duty, 'R0004/26')
+    const measures = readDuties([...ROWS, gsp('9617000000', '3.000 %'), gsp('9401390000', '0.000 %'), gsp('9405423900', '0.000 %'), gsp('6403999610', '1.000 %')], undefined, areas)
+    const exclusions = readExclusions([['Goods code'], ['9405423900', '', '', '01-01-2026', '31-12-2026', 'GSP', 'Tariff preference', 'India', '2020', '142', 'IN'], ['9617000000', '', '', '01-01-2025', '31-12-2025', 'GSP', 'Tariff preference', 'India', '2020', '142', 'IN']], measures)
+    const d = { ...data, measures, areas, exclusions }, on = '2026-12-22'
+    expect(Object.keys(areas)).toEqual(['2020'])
+    expect(exclusions).toHaveLength(1)
+    expect(preferences('9617000000', 'IN', on, d)).toMatchObject({ possible: [{ name: 'GSP, allmän ordning', text: '3 %', lower: true, end: '2026-12-31', codes: [] }], excluded: [] })
+    expect(preferences('9617000000', 'VN', on, d).possible).toEqual([])
+    expect(preferences('9617000000', 'CN', on, d)).toEqual({ possible: [], excluded: [] })
+    expect(preferences('9405423990', 'IN', on, d)).toEqual({ possible: [], excluded: ['GSP, allmän ordning'] })
+    expect(preferences('94013900', 'VN', on, d).possible).toMatchObject([{ name: null, text: '0 %', lower: true }])
+    expect(preferences('64039996', 'IN', on, d).possible).toMatchObject([{ lower: null, codes: ['6403999610'] }])
+    expect(preferences('9617000000', 'IN', '2027-01-01', d).possible).toEqual([])
+    expect(() => readExclusions([['9617000000', '', '', '01-01-2026', '', 'GSP', '', 'IN', '2020', '142', 'India']], measures)).toThrow(/landskod/)
+  })
+  it('läser rätt förmåner ur de riktiga filerna', () => {
+    if (!TARIFF_DATA.source?.areas) return
+    expect(preferences('61091000', 'IN').possible).toMatchObject([{ text: '9,6 %', lower: true }])
+    expect(preferences('69111000', 'IN')).toEqual({ possible: [], excluded: ['GSP, allmän ordning'] })
+    expect(preferences('61091000', 'BD').possible).toMatchObject([{ name: 'GSP, Allt utom vapen (EBA)', text: '0 %' }])
+    expect(preferences('69111000', 'TR').possible).toMatchObject([{ type: '106', text: '0 %' }])
+    expect(preferences('69111000', 'CN')).toEqual({ possible: [], excluded: [] })
+    expect(preferences('9401390000', 'VN').possible).toMatchObject([{ lower: false }])
+    expect(preferences('94013000', 'VN').possible).toEqual([])
   })
   it('kontrollerar att koden finns på datumet', () => {
     expect(codeExists('94013900', '2027-01-01', data)).toBe(true)
@@ -77,7 +103,6 @@ describe('tulldata med källa', () => {
     }
     expect(tariff('94013000')!.rate.status).toBe('missing')
     expect(tariff('82054000')!.duty).toBe(3.7)
-    expect(originMeasures('69111000', 'TR')).toMatchObject([{ type: '106', text: '0 %' }])
   })
   it('stoppar fel fil och okända datum', () => {
     expect(() => readDuties([HEAD, ['a', 'b'], ['c']])).toThrow(/Duties Import/)
