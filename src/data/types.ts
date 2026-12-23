@@ -43,7 +43,10 @@ export type FieldKey =
 export interface Box { page: number; x: number; y: number; w: number; h: number }
 /** En varurad i ett dokument. Värdena är text, precis som de står i dokumentet. */
 export interface DocLine { article: string; description: string; hsCode: string; origin: string; quantity: string; unitPrice: string; netWeight: string; amount: string }
+/** Hur säkert varuraderna i en uppladdad fil är lästa. Varje punkt i `issues` blir en varning i granskningen. */
+export interface LineReading { issues: string[]; /** Frakt, rabatt och liknande som ingår i totalbeloppet men inte är varor. */ extra?: number; /** Sant när en människa har kontrollerat raderna. */ confirmed?: boolean; /** Summor som räknats ur raderna, eftersom dokumentet inte anger dem. */ derived?: FieldKey[] }
 export interface DocRecord {
+  reading?: LineReading
   /** Varurader, en per produkt. Saknas i dokument som bara anger sammanlagda uppgifter. */
   lines?: DocLine[]
   /** Sant för ett underlag som laddats upp igen. Det är fortfarande inte det utfärdade dokumentet. */
@@ -73,6 +76,8 @@ export interface Finding {
   severity: 'Kritiskt fel' | 'Varning'
   title: string
   what: string
+  /** Samma innehåll som `what`, uppdelat när avvikelsen gäller flera saker. */
+  points?: string[]
   refs: FindingRef[]
   registry?: string
   consequence: string

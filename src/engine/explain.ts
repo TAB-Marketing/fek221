@@ -1,4 +1,5 @@
 import { country, tariff } from '@/data/nomenclature'
+import { codeExists } from '@/data/tulldata'
 import { party } from '@/data/parties'
 import type { Product } from '@/data/types'
 import { code as fmt, num1 } from '@/lib/format'
@@ -92,7 +93,7 @@ export function explain(i: ExplainInput): Explanation {
     levels.push(i.ctx.direction === 'Export'
       ? { name: 'TARIC-nummer', digits: 10, code: null, text: null, why: [], pending: 'TARIC används vid import till EU och gäller inte export.' }
       : final.length === 10
-        ? { name: 'TARIC-nummer', digits: 10, code: final, text: t?.simulated ? t.text : null, why: [t?.simulated ? 'Numret är påhittat för demons regelscenario.' : 'De två sista siffrorna kommer från demons kodutdrag och ska kontrolleras i Tulltaxan.'] }
+        ? { name: 'TARIC-nummer', digits: 10, code: final, text: t?.simulated ? t.text : null, why: [t?.simulated ? 'Numret är påhittat för demons regelscenario.' : codeExists(final) ? 'Numret finns i den officiella nomenklaturen. Att varan hör dit behöver en människa bedöma.' : 'De två sista siffrorna kommer från demons kodutdrag och ska kontrolleras i Tulltaxan.'] }
         : { name: 'TARIC-nummer', digits: 10, code: null, text: null, why: [], pending: 'De två sista siffrorna ingår inte i demoutdraget. De fastställs i Tulltaxan.' })
   }
 

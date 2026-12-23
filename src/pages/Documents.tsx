@@ -1,16 +1,17 @@
 import { zipSync } from 'fflate'
 import { reveal } from '@/lib/scroll'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Truck, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Truck, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
+import { activeDocs, missingDocs, openIssues, refreshTotals, unsureCharge, shownLines, REQUESTABLE, isInstruction, requestable, requestFacts, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { activeBooking, bookingBlockers } from '@/engine/freight'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
-import { cls, dateTime, num } from '@/lib/format'
+import { cls, dateTime, formNumber, num, parseNumber } from '@/lib/format'
+import { plain } from '@/lib/tableRows'
 import { documentPdf } from '@/lib/pdf'
 import { reviewer } from '@/services/demo'
 import { CUSTOM, REVIEW_STEPS, useStore } from '@/store/store'
@@ -32,7 +33,7 @@ export function Documents() {
   useEffect(() => { const x = st(); if (x.review.shipmentId !== want && (want === CUSTOM || x.shipment(want))) x.openReview(want) }, [want])
   const id = r.shipmentId, ship = s.shipment(id), docs = s.docsOf(id), findings = s.findingsOf(id)
   const shown = r.phase === 'done' ? findings : []
-  const [docId, setDocId] = useState<string | null>(null), [busy, setBusy] = useState(false), [draftFor, setDraftFor] = useState<Finding | null>(null), [resolve, setResolve] = useState<Finding | null>(null), [edit, setEdit] = useState<string | null>(null), [create, setCreate] = useState(false)
+  const [docId, setDocId] = useState<string | null>(null), [busy, setBusy] = useState(false), [draftFor, setDraftFor] = useState<Finding | null>(null), [resolve, setResolve] = useState<Finding | null>(null), [edit, setEdit] = useState<string | null>(null), [create, setCreate] = useState(false), [ask, setAsk] = useState<DocType | null>(null)
   const made = docs.some((d) => d.source === 'Skapad')
   const active = activeDocs(docs), sel = shown.find((f) => f.id === r.selected) ?? null
   const doc = docs.find((d) => d.id === docId) ?? active[0] ?? docs[0]
@@ -40,6 +41,8 @@ export function Documents() {
   useEffect(() => { const ref = sel?.refs.find((x) => x.deviates) ?? sel?.refs[0]; if (ref) setDocId(ref.docId) }, [sel?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (to: string) => { setDocId(null); setQs({ forsandelse: to }, { replace: true }) }
   const missing = ship ? missingDocs(requiredDocs(ship), active) : []
+  // Utan försändelse finns inga krav att räkna ut. Finns faktura eller packlista går det ändå att begära det som andra utfärdar.
+  const askable = !ship && active.some((d) => d.type === 'invoice' || d.type === 'packing') ? REQUESTABLE.filter((t) => !active.some((d) => d.type === t && !isInstruction(d))) : []
   const open = shown.filter((f) => f.state !== 'Åtgärdad'), demoFix = !!ship && docs.some((d) => d.source === 'Demo') && open.some((f) => f.fix.length > 0)
   // Före en ny granskning visas läget från den förra. Efter granskningen visas det nya.
   const known = ship?.reviewed || r.phase === 'done' ? findings : []
@@ -62,13 +65,16 @@ export function Documents() {
         await idbSet(`file:${key}`, f).catch(() => {})
         const version = Math.max(0, ...[...docs, ...added].filter((d) => d.type === x.type).map((d) => d.version)) + 1
         if (!Object.keys(x.fields).length) blank++
-        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name, ...(x.draft ? { draftOnly: true } : {}) })
+        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name, ...(x.lines ? { lines: x.lines } : {}), ...(x.reading ? { reading: x.reading } : {}), ...(x.draft ? { draftOnly: true } : {}) })
       } catch { s.toast(`${f.name} kunde inte läsas. Filen kan vara skadad eller lösenordsskyddad.`, 'fel') }
     }
     if (added.length) {
       s.addDocs(id, added); setDocId(added[0].id)
       s.log({ area: 'Dokument', action: 'Dokument uppladdade', object: ship ? id : 'Egna dokument', link: `/dokument?forsandelse=${id}`, after: `${added.length} dokument`, docs: added.map((d) => `${DOC[d.type].sv}: ${d.fileName}`) })
-      if (blank) { const b = added.find((d) => !Object.keys(d.fields).length)!; setDocId(b.id); setEdit(b.id); s.toast(`${blank} dokument saknar läsbar text. Fyll i uppgifterna för hand.`, 'info') } else s.toast(`${added.length} dokument är inlästa. Kontrollera uppgifterna innan du granskar.`)
+      if (blank) { const b = added.find((d) => !Object.keys(d.fields).length)!; setDocId(b.id); setEdit(b.id); s.toast(`${blank} dokument saknar läsbar text. Fyll i uppgifterna för hand.`, 'info') } else {
+        const rows = added.reduce((a, d) => a + (d.lines?.length ?? 0), 0), unsure = added.filter((d) => d.reading?.issues.length).length
+        s.toast(`${added.length} dokument${rows ? ` med ${rows} ${rows === 1 ? 'varurad' : 'varurader'}` : ''} är inlästa. ${unsure ? `${unsure} av dem har uppgifter som inte kunde läsas säkert.` : 'Kontrollera uppgifterna innan du granskar.'}`, unsure ? 'info' : undefined)
+      }
     }
     setBusy(false)
   }
@@ -103,7 +109,8 @@ export function Documents() {
           <ul className="px-2 pb-2">
             {docs.map((d) => { const bad = open.some((f) => f.refs.some((x) => x.docId === d.id && x.deviates)), old = !active.includes(d) && d.state !== 'Utkast'
               return <li key={d.id} className="group flex items-center"><button type="button" aria-pressed={doc?.id === d.id} onClick={() => setDocId(d.id)} className={cls('flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors', doc?.id === d.id ? 'bg-cobalt-50' : 'hover:bg-canvas', old && 'opacity-65')}><FileText size={16} className={cls('mt-0.5 shrink-0', bad ? 'text-err' : 'text-ink-3')} aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{docTitle(d).sv}</span><span className="block truncate text-xs text-ink-3">Version {d.version} · {old ? 'Ersatt' : d.state}{d.fileName ? ` · ${d.fileName}` : ''}</span></span>{sel?.refs.some((x) => x.docId === d.id) ? <span className="mt-0.5 shrink-0 rounded bg-cobalt-600 px-1.5 text-xs leading-[18px] font-medium text-on-accent">Berörs</span> : bad && <CircleAlert size={15} className="mt-0.5 shrink-0 text-err" aria-label="Har avvikelser" />}</button>{d.source === 'Uppladdad' && <IconButton label={`Ta bort ${d.fileName}`} icon={Trash2} onClick={() => { if (s.guard('dokument')) { s.removeDoc(id, d.id); s.toast('Dokumentet är borttaget.') } }} />}</li> })}
-            {missing.map((t) => <li key={t} className="flex items-center gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="text-warn" aria-hidden /><span>{DOC[t].sv}<span className="block text-xs text-warn">{active.some((d) => d.type === t) ? 'Utfärdat dokument saknas' : 'Saknas'}</span></span></li>)}
+            {missing.map((t) => <li key={t} className="flex items-start gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden /><span className="min-w-0 flex-1">{DOC[t].sv}<span className="block text-xs text-warn">{active.some((d) => d.type === t) ? 'Utfärdat dokument saknas' : requestable(t) ? 'Utfärdas av någon annan' : 'Saknas'}</span>{requestable(t) && <Button size="sm" className="mt-1.5" icon={MailQuestion} onClick={() => setAsk(t)} data-testid={`begar-${t}`}>Begär dokumentet</Button>}</span></li>)}
+            {askable.map((t) => <li key={t} className="flex items-start gap-2.5 px-3 py-2 text-ink-2"><FilePlus2 size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden /><span className="min-w-0 flex-1">{DOC[t].sv}<span className="block text-xs text-ink-3">Utfärdas av någon annan</span><Button size="sm" className="mt-1.5" icon={MailQuestion} onClick={() => setAsk(t)} data-testid={`begar-${t}`}>Begär dokumentet</Button></span></li>)}
           </ul>
           <div className="border-t border-line p-3"><Dropzone compact multiple busy={busy} accept={ACCEPT} onFiles={(f) => void upload(f)} title="Ladda upp dokument" sub="PDF, bild eller text. Flera åt gången." />
             {docs.some((d) => d.source === 'Demo') && <div className="mt-2 flex flex-col items-start gap-0.5"><Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('original')}>Original som PDF (zip)</Button>{demoFix && <Button size="sm" variant="ghost" icon={Download} onClick={() => void zip('corrected')}>Rättade som PDF (zip)</Button>}</div>}</div>
@@ -123,6 +130,7 @@ export function Documents() {
       </div>}
 
       {r.phase === 'done' && r.checks.length > 0 && <Matrix checks={r.checks} types={active.map((d) => d.type)} findings={shown} onPick={(f) => { s.setReview({ selected: f.id }); document.getElementById('innehall')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
+      {ask && <RequestModal type={ask} ship={ship} docs={docs} products={ship ? s.linesOf(ship) : []} onClose={() => setAsk(null)} onDone={(how) => { setAsk(null); s.log({ area: 'Dokument', action: `Begäran om ${DOC[ask].sv.toLowerCase()} förberedd`, object: ship?.id ?? 'Egna dokument', link: `/dokument?forsandelse=${id}`, after: how, decision: 'Godkänd av människa' }); s.toast(how === 'Kopierad' ? 'Texten är kopierad. Klistra in den i ditt mejl.' : 'Meddelandet öppnas i din e-post.') }} />}
       {create && <CreateModal ship={ship} docs={docs} products={ship ? s.linesOf(ship) : []} onClose={() => setCreate(false)} onCreate={(f, t) => { setCreate(false); setDocId(null); void s.createDocs(id, f, t) }} />}
       {draftFor && (unifyPlan(draftFor) ? <UnifyModal f={draftFor} plan={unifyPlan(draftFor)!} onClose={() => setDraftFor(null)} onDraft={(v) => { s.createDraft(id, draftFor, v); setDraftFor(null) }} onApply={(v) => { const f = draftFor; setDraftFor(null); void s.unifyField(id, f, v) }} /> : <DraftModal f={draftFor} docs={active} onClose={() => setDraftFor(null)} onSave={(v) => { s.createDraft(id, draftFor, v); setDraftFor(null) }} />)}
       <ConfirmModal open={!!resolve} onClose={() => setResolve(null)} title="Markera avvikelsen som genomförd" confirm="Markera som genomförd" check="Jag har kontrollerat att avvikelsen är hanterad" text={<p>{resolve?.title}. Dokumenten ändras inte. Vid nästa granskning kommer avvikelsen tillbaka om dokumenten fortfarande skiljer sig åt.</p>} onConfirm={() => { if (resolve && s.guard('dokument')) { s.setFinding(id, resolve.id, { state: 'Åtgärdad' }); s.toast('Avvikelsen är markerad som genomförd.') } }} />
@@ -196,7 +204,7 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
     <Card pad={false} className="animate-rise">
       <div className="border-b border-line px-5 py-3"><button type="button" onClick={onBack} className="mb-2 inline-flex items-center gap-1 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft size={14} aria-hidden />Alla avvikelser</button><h2 className="text-base leading-6 font-semibold">{f.title}</h2><div className="mt-1.5 flex gap-1.5"><Badge tone={f.severity === 'Kritiskt fel' ? 'err' : 'warn'} icon={f.severity === 'Kritiskt fel' ? CircleAlert : TriangleAlert}>{f.severity}</Badge>{f.state !== 'Öppen' && <Badge tone={f.state === 'Åtgärdad' ? 'ok' : 'info'}>{f.state}</Badge>}</div></div>
       <div className="space-y-4 px-5 py-4">
-        <p>{f.what}</p>
+        {f.points ? <ul className="list-disc space-y-1 pl-4">{f.points.map((x) => <li key={x}>{x}</li>)}</ul> : <p>{f.what}</p>}
         {f.refs.length > 0 && <div><h3 className="mb-1.5 text-[13px] font-medium">Uppgifter i dokumenten</h3><ul className="overflow-hidden rounded-lg border border-line">{f.refs.map((x, i) => <li key={i} className="border-t border-line-2 first:border-0"><button type="button" onClick={() => docs.some((d) => d.id === x.docId) && onShow(x.docId)} className={cls('w-full px-3 py-2 text-left transition-colors', x.deviates ? 'bg-err-bg hover:bg-err-bg/70' : 'hover:bg-canvas')}><span className="flex justify-between gap-3"><span className="font-medium">{DOC[x.type].sv}</span><span className={cls('tnum text-right', x.deviates && 'font-semibold text-err')}>{x.value || 'Saknas'}</span></span><span className="block text-xs text-ink-3">{FIELD[x.field].sv} · {x.location}{x.deviates ? ' · avviker' : ''}</span></button></li>)}{f.registry && <li className="border-t border-line-2 px-3 py-2"><span className="flex justify-between gap-3"><span className="font-medium">Produktregistret</span><span className="tnum text-right">{f.registry}</span></span></li>}</ul></div>}
         <div><h3 className="text-[13px] font-medium">Varför behöver det kontrolleras?</h3><p className="text-ink-2">{f.consequence}</p></div><div><h3 className="text-[13px] font-medium">Rekommenderad åtgärd</h3><p className="text-ink-2">{f.recommendation}</p></div>
       </div>
@@ -205,6 +213,25 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
   )
 }
 /** Skapa dokument: uppgifterna anges en gång, en rad per produkt, och varje dokument byggs ur samma källa. */
+/** Färdigt meddelande till den som utfärdar dokumentet. Appen skickar inget, användaren kopierar eller öppnar sin e-post. */
+function RequestModal({ type, ship, docs, products, onClose, onDone }: { type: DocType; ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onDone: (how: 'Kopierad' | 'Öppnad i e-post') => void }) {
+  const req = useMemo(() => requestFor(type, requestFacts(docs, ship, products), ship, activeDocs(docs).find((d) => d.type === 'invoice')?.fields.docNo), [type, docs, ship, products])
+  const [subject, setSubject] = useState(req.subject), [body, setBody] = useState(req.body)
+  const [failed, setFailed] = useState(false)
+  // Begäran räknas som kopierad först när urklippet har tagit emot texten. Annars ligger den kvar för kopiering för hand.
+  const copy = async () => { try { await navigator.clipboard.writeText(`${subject}\n\n${body}`) } catch { setFailed(true); return } onDone('Kopierad') }
+  const mail = () => { window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; onDone('Öppnad i e-post') }
+  return (
+    <Modal open wide onClose={onClose} title={`Begär ${DOC[type].sv.toLowerCase()}`} sub={`Till: ${req.to}`} footer={<><Button onClick={onClose}>Stäng</Button><Button icon={Copy} onClick={() => void copy()}>Kopiera texten</Button><Button variant="primary" icon={MailQuestion} onClick={mail}>Öppna i e-post</Button></>}>
+      <div className="space-y-4" data-testid="begaran">
+        <Notice>{req.how} ClearPort skickar ingenting själv. Ladda upp dokumentet här när det kommer, så jämförs det med faktura och packlista.</Notice>
+        <Field label="Ämne">{(fid) => <input id={fid} className="w-full rounded-lg border border-line bg-surface px-3 py-2" value={subject} onChange={(e) => setSubject(e.target.value)} />}</Field>
+        <Field label="Meddelande" hint="Du kan ändra texten innan du kopierar den.">{(fid) => <textarea id={fid} rows={14} className="w-full rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
+        {failed && <div role="alert" data-testid="begaran-fel"><Notice tone="warn" title="Texten kunde inte kopieras">Webbläsaren gav inte åtkomst till urklipp. Markera texten i rutan och kopiera den själv, eller välj Öppna i e-post.</Notice></div>}
+      </div>
+    </Modal>
+  )
+}
 function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onCreate: (facts: Facts, types: DocType[]) => void }) {
   const register = useStore((x) => x.products)
   const offered = useMemo(() => creatable(ship, docs), [ship, docs]), had = useMemo(() => createdDocs(docs).map((d) => d.type), [docs]), again = had.length > 0
@@ -249,7 +276,7 @@ function CreateModal({ ship, docs, products, onClose, onCreate }: { ship?: Shipm
           </fieldset>) })}
         {tried && problems.length > 0 && <Notice tone="warn" title={`${problems.length} ${problems.length === 1 ? 'uppgift behöver rättas' : 'uppgifter behöver rättas'}`}><ul className="list-disc pl-4" role="alert">{problems.slice(0, 8).map((x) => <li key={x.text}>{x.text}</li>)}{problems.length > 8 && <li>och {problems.length - 8} till.</li>}</ul></Notice>}
         {replaces.length > 0 && <Notice tone="warn">Det finns redan {replaces.map((t) => DOC[t].def).join(', ')} från någon annan. De nya versionerna ersätter dem i granskningen. Originalen ligger kvar i listan.</Notice>}
-        <Notice>Dokumenten skapas som utkast och kontrolleras direkt, rad för rad, mot försändelsen och produktregistret. Du ansvarar för att uppgifterna stämmer med varorna. Konossement, fraktsedel och ursprungsintyg utfärdas av andra, därför skapas bara underlag till dem.</Notice>
+        <Notice>Dokumenten skapas som utkast och kontrolleras direkt, rad för rad, mot försändelsen och produktregistret. Du ansvarar för att uppgifterna stämmer med varorna. Konossement, fraktsedel och ursprungsintyg utfärdas av andra. Dem begär du från dokumentlistan, med ett färdigt meddelande.</Notice>
       </div>
     </Modal>
   )
@@ -290,17 +317,37 @@ function DraftModal({ f, docs, onClose, onSave }: { f: Finding; docs: DocRecord[
 }
 function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
   const s = useStore()
-  const [type, setType] = useState(d.type), [f, setF] = useState(d.fields)
+  const [type, setType] = useState(d.type), [f, setF] = useState(d.fields), [rows, setRows] = useState<DocLine[]>(d.lines ?? [])
+  const cols = LINE_FIELDS[type], withRows = !!cols && rows.length > 0
+  // Med varurader räknas dessa uppgifter ur raderna och behöver inte skrivas två gånger
+  const derived = new Set<FieldKey>(withRows ? (['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const).filter((k) => cols.includes(k)) : [])
+  const unsure = unsureCharge(d.reading?.issues ?? []), hasCharge = withRows && cols.includes('amount')
+  const [charge, setCharge] = useState(unsure || !d.reading?.extra ? '' : plain(d.reading.extra))
+  const setCell = (i: number, k: keyof DocLine, v: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   const save = () => {
     if (!s.guard('dokument')) return
-    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => f[k]?.trim()).map((k) => [k, f[k]!.trim()]))
-    s.updateDocFields(d.shipmentId, d.id, keep, type); s.setReview({ phase: 'idle', selected: null, checks: [] })
-    s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
+    const lines = withRows ? rows.filter((r) => cols.some((k) => r[k].trim())).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.trim()])) as unknown as DocLine) : []
+    // Ett tal som skrivs in här har ett ensamt komma eller en ensam punkt som decimaltecken
+    lines.forEach((l) => { for (const k of ['quantity', 'unitPrice', 'netWeight', 'amount'] as const) { const n = formNumber(l[k]); if (n !== null && n !== parseNumber(l[k]) && !d.lines?.some((o) => o[k] === l[k])) l[k] = `${plain(n)} ${l[k].match(/[a-zåäö]+$/i)?.[0] ?? ''}`.trim() } })
+    // Ett tomt fält betyder att en osäker avgift inte har bekräftats. Annars gäller det som står där.
+    const typed = formNumber(charge), confirmed = !unsure || typed !== null, extra = typed ?? (unsure ? d.reading?.extra : 0)
+    const open = openIssues(d.reading?.issues ?? [], lines, confirmed)
+    const sums = lines.length ? totalsOf(lines, f.currency ?? '') : null, all = { ...f }
+    if (sums) for (const k of derived) all[k] = sums[k as 'article'] || f[k]
+    const re = refreshTotals(all, d, lines, extra)
+    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => re.fields[k]?.trim()).map((k) => [k, re.fields[k]!.trim()]))
+    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open, re.derived, hasCharge ? extra : undefined); s.setReview({ phase: 'idle', selected: null, checks: [] })
+    s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter${lines.length ? `, ${lines.length} varurader` : ''}`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
   }
   return (
     <Modal open wide onClose={onClose} title="Kontrollera utlästa uppgifter" sub={d.fileName} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" onClick={save}>Spara uppgifter</Button></>}>
       <Notice className="mb-4">{Object.keys(d.fields).length ? 'Textutläsningen kan ta fel. Jämför med dokumentet och rätta vid behov.' : 'Dokumentet saknar läsbar text, till exempel för att det är en bild eller inskannat. Demon har ingen texttolkning av bilder, så uppgifterna behöver fyllas i för hand.'}</Notice>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="Dokumenttyp" className="sm:col-span-2">{(id) => <Select id={id} value={type} onChange={(e) => setType(e.target.value as DocType)}>{DOC_TYPES.map((t) => <option key={t} value={t}>{DOC[t].sv}</option>)}</Select>}</Field>{DOC_FIELDS[type].map((k) => <Field key={k} label={FIELD[k].sv}>{(id) => <Input id={id} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>)}</div>
+      <div className="grid gap-4 sm:grid-cols-2"><Field label="Dokumenttyp" className="sm:col-span-2">{(id) => <Select id={id} value={type} onChange={(e) => setType(e.target.value as DocType)}>{DOC_TYPES.map((t) => <option key={t} value={t}>{DOC[t].sv}</option>)}</Select>}</Field>{DOC_FIELDS[type].filter((k) => !derived.has(k)).map((k) => <Field key={k} label={FIELD[k].sv}>{(id) => <Input id={id} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>)}</div>
+      {cols && <section className="mt-6" data-testid="radredigering"><h3 className="font-semibold">Varurader</h3><p className="text-[13px] text-ink-3">En rad per produkt, som i dokumentet. Skriv tal utan tusentalsavgränsare, till exempel 1250 eller 1,25.</p>
+        {d.reading && d.reading.issues.length > 0 && <Notice tone="warn" className="mt-3" title="Kontrollera särskilt"><ul className="list-disc space-y-0.5 pl-4">{d.reading.issues.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
+        {rows.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="text-xs text-ink-3">{cols.map((k) => <th key={k} className="pr-2 pb-1 font-medium">{k === 'amount' ? 'Belopp' : k === 'quantity' ? 'Antal' : FIELD[k].sv}</th>)}<th><span className="sr-only">Ta bort</span></th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{cols.map((k) => <td key={k} className={cls('pr-2 pb-2', k === 'description' ? 'min-w-52' : 'min-w-28')}><Input aria-label={`${k === 'amount' ? 'Belopp' : FIELD[k].sv}, rad ${i + 1}`} value={r[k]} onChange={(e) => setCell(i, k, e.target.value)} /></td>)}<td className="pb-2"><IconButton label={`Ta bort rad ${i + 1}`} icon={Trash2} onClick={() => setRows(rows.filter((_, n) => n !== i))} /></td></tr>)}</tbody></table></div>}
+        <Button size="sm" className="mt-2" icon={Plus} onClick={() => setRows([...rows, { ...emptyLine(), amount: '' }])}>Lägg till varurad</Button>
+        {hasCharge && <div className="mt-4 max-w-sm"><Field label="Frakt, moms och rabatt, sammanlagt" hint={unsure ? `Läst som ${plain(d.reading?.extra ?? 0)}, men talet kan läsas på två sätt. Skriv beloppet för att bekräfta det.` : 'Ingår i totalbeloppet men är inte varor. Skriv rabatt med minustecken.'}>{(id) => <Input id={id} value={charge} onChange={(e) => setCharge(e.target.value)} />}</Field></div>}</section>}
     </Modal>
   )
 }
@@ -311,8 +358,21 @@ function Viewer({ d, active, findings, selected, onEdit }: { d: DocRecord; activ
   const focus = selected?.refs.find((x) => x.docId === d.id)?.field ?? null
   return (
     <Card pad={false} title={DOC[d.type].sv} sub={`Version ${d.version}, ${d.state.toLowerCase()}${active ? '' : d.state === 'Utkast' ? ', räknas inte förrän det är godkänt' : ', ersatt av en senare version'} · ${d.createdBy}, ${dateTime(d.createdAt)}`} action={<div className="flex gap-1">{d.source === 'Uppladdad' && <Button size="sm" icon={PencilLine} onClick={onEdit}>Kontrollera uppgifter</Button>}<Menu width="w-56" trigger={({ toggle, open }) => <IconButton label="Ladda ner dokumentet" icon={Download} aria-expanded={open} onClick={toggle} />}>{(c) => <>{d.fileKey && <MenuItem icon={FileText} onClick={() => { c(); void idbGet<File>(`file:${d.fileKey}`).then((b) => b ? download(d.fileName ?? 'dokument', b) : st().toast('Filen finns inte kvar i webbläsaren.', 'fel')) }}>Originalfilen</MenuItem>}<MenuItem icon={Download} onClick={() => { c(); void documentPdf(d).then((b) => download(`${DOC[d.type].short.toLowerCase()}-${d.fields.docNo ?? 'dokument'}-v${d.version}.pdf`, b)) }}>{d.fileKey ? 'Uppgifterna som PDF' : 'Dokumentet som PDF'}</MenuItem></>}</Menu></div>}>
-      <div className="max-h-[820px] overflow-auto border-t border-line bg-desk p-4 scroll-thin sm:p-6">{d.fileKey ? <FileView d={d} flags={flags} focus={focus} /> : <Paper d={d} flags={flags} focus={focus} />}</div>
+      <div className="max-h-[820px] overflow-auto border-t border-line bg-desk p-4 scroll-thin sm:p-6">{d.source === 'Uppladdad' && LINE_FIELDS[d.type] && (d.lines || d.reading) && <ReadRows d={d} onEdit={onEdit} />}{d.fileKey ? <FileView d={d} flags={flags} focus={focus} /> : <Paper d={d} flags={flags} focus={focus} />}</div>
     </Card>
+  )
+}
+/** Varuraderna som lästes ur filen, med det som inte kunde läsas säkert. Visas ovanför filen så att de går att jämföra. */
+function ReadRows({ d, onEdit }: { d: DocRecord; onEdit: () => void }) {
+  const lines = d.lines ?? [], issues = d.reading?.issues ?? [], cols = LINE_FIELDS[d.type]!.filter((k) => lines.some((l) => l[k]))
+  const right = (k: keyof DocLine) => k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount'
+  return (
+    <section data-testid="utlasta-rader" className="mx-auto mb-4 max-w-[680px] rounded-lg border border-line bg-surface">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5"><h3 className="font-semibold">Varurader i filen</h3><Badge tone={issues.length ? 'warn' : 'ok'}>{!lines.length ? 'Inga lästa' : `${lines.length} ${lines.length === 1 ? 'rad' : 'rader'}`}</Badge>{d.reading?.confirmed && <span className="text-[13px] text-ink-3">Kontrollerade för hand</span>}<Button size="sm" variant="ghost" className="ml-auto" icon={PencilLine} onClick={onEdit}>{lines.length ? 'Rätta raderna' : 'Fyll i raderna'}</Button></div>
+      {issues.length > 0 && <div className="border-t border-line bg-warn-bg px-4 py-2.5 text-[13px]"><p className="font-medium text-warn">Kontrollera mot dokumentet</p><ul className="mt-1 list-disc space-y-0.5 pl-4">{issues.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+      {lines.length > 0 && <div className="max-h-72 overflow-auto border-t border-line scroll-thin"><table className="w-full border-collapse text-left text-[12.5px]"><thead><tr className="border-b border-line text-xs text-ink-3"><th className="py-1.5 pr-3 pl-4 font-medium">#</th>{cols.map((k) => <th key={k} className={cls('py-1.5 pr-4 font-medium whitespace-nowrap', right(k) && 'text-right')}>{k === 'amount' ? 'Belopp' : k === 'quantity' ? 'Antal' : FIELD[k].sv}</th>)}</tr></thead><tbody>{lines.map((l, i) => <tr key={i} className="border-b border-line-2 align-top last:border-0"><td className="py-1.5 pr-3 pl-4 text-ink-3">{i + 1}</td>{cols.map((k) => <td key={k} className={cls('py-1.5 pr-4', k === 'description' ? 'min-w-40' : 'whitespace-nowrap', right(k) && 'tnum text-right')}>{l[k] || <span className="text-ink-3">Saknas</span>}</td>)}</tr>)}</tbody></table></div>}
+      {!!d.reading?.extra && <p className="border-t border-line px-4 py-2 text-[13px] text-ink-2">Poster som inte är varor, till exempel frakt, rabatt eller moms: <span className="tnum">{d.reading.extra.toLocaleString('sv-SE')} {d.fields.currency}</span></p>}
+    </section>
   )
 }
 const mark = (t?: 'err' | 'warn') => (t === 'err' ? 'bg-err-bg shadow-[0_0_0_4px_var(--color-err-bg)] text-err font-semibold' : t === 'warn' ? 'bg-warn-bg shadow-[0_0_0_4px_var(--color-warn-bg)] text-warn font-semibold' : '')

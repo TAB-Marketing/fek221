@@ -6,14 +6,14 @@ import { FAMILY, generateProducts } from '@/data/products'
 import { affects, REGULATIONS, SCENARIO_REG } from '@/data/regulations'
 import { demoShipment, generateShipments, isActive, statusFromFindings } from '@/data/shipments'
 import { type Integration, seedAudit, seedComments, seedIntegrations, seedNotifications, seedSettings, seedTasks, type Settings } from '@/data/seed'
-import type { AuditEntry, Baseline, Check, Comment, DocRecord, DocType, FieldKey, Finding, FreightBooking, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
+import type { AuditEntry, Baseline, Check, Comment, DocLine, DocRecord, DocType, FieldKey, Finding, FreightBooking, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
 import { type Answers, type Classification, detectAnswers, type Profile } from '@/engine/classify'
 import { profileFor } from '@/engine/profiles'
 import { activeDocs, buildDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
 import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { DEMO_TODAY, nowIso } from '@/lib/date'
-import { code as fmt, num, setDisplayCurrency } from '@/lib/format'
+import { code as fmt, num, parseNumber, setDisplayCurrency } from '@/lib/format'
 import { activeBooking, bookingBlockers, bookingRequest, formErrors, type FreightForm } from '@/engine/freight'
 import { classifier, dynamics, reviewer } from '@/services/demo'
 import { freight } from '@/services/freight'
@@ -111,7 +111,7 @@ interface Actions {
   setReview: (p: Partial<ReviewSession>) => void
   openReview: (id: string) => void
   addDocs: (id: string, docs: DocRecord[]) => void
-  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType) => void
+  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType, lines?: DocLine[], open?: string[], derived?: FieldKey[], extra?: number) => void
   removeDoc: (shipmentId: string, docId: string) => void
   loadDemoDocs: () => void
   loadCorrected: () => void
@@ -390,7 +390,7 @@ export const useStore = create<State>()((set, get) => {
       }
     },
     addDocs: (id, docs) => { set({ docs: { ...get().docs, [id]: [...get().docsOf(id), ...docs] } }); get().setReview({ phase: 'idle', selected: null }) },
-    updateDocFields: (sid, docId, fields, type) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type } : d)) } }),
+    updateDocFields: (sid, docId, fields, type, lines, open = [], derived = [], extra) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type, ...(lines ? { lines: lines.length ? lines : undefined, reading: { ...d.reading, issues: open, confirmed: !open.length, derived: derived.length ? derived : undefined, ...(extra === undefined ? {} : { extra: extra || undefined }) } } : {}) } : d)) } }),
     removeDoc: (sid, docId) => { set({ docs: { ...get().docs, [sid]: get().docsOf(sid).filter((d) => d.id !== docId) }, baselines: without(get().baselines, sid) }); get().setReview({ phase: 'idle', selected: null, checks: [] }) },
     loadDemoDocs: () => {
       lock.review++
@@ -426,7 +426,7 @@ export const useStore = create<State>()((set, get) => {
         const skus = new Set(docs.flatMap((d) => (d.fields.article ?? '').split(',').map((x) => x.trim().toUpperCase())).filter(Boolean))
         products = skus.size ? st.products.filter((p) => skus.has(p.sku.toUpperCase())) : []
       }
-      const q = products.length === 1 ? Number((docs.find((d) => d.fields.quantity)?.fields.quantity ?? '').replace(/[^\d]/g, '')) : 0
+      const q = products.length === 1 && new Set(docs.flatMap((d) => d.lines?.map((l) => l.article.toUpperCase()) ?? [])).size < 2 ? parseNumber(docs.find((d) => d.fields.quantity)?.fields.quantity) ?? 0 : 0
       const res = await reviewer.review({ docs, products, required: s ? requiredDocs(s) : [], expectedNet: s ? weightOf(s, products) : q ? q * products[0].weight : undefined, expected: s ? s.lines.map((l, i) => ({ sku: products[i]?.sku ?? '', qty: l.qty })).filter((x) => x.sku) : undefined })
       if (run !== lock.review) return
       const passed = res.checks.filter((c) => c.status === 'Godkänd').length
@@ -667,7 +667,7 @@ export const useStore = create<State>()((set, get) => {
       if (n === 3) { drop((p) => p.source !== 'Dynamics 365'); set({ integrations: get().integrations.map((i) => (i.id === 'd365' ? { ...i, state: 'Tillgänglig i demo', history: [], mapping: undefined, selected: undefined } : i)), registryScan: { phase: 'idle', progress: 0, total: 0, found: {}, scope: 'erp' }, tasks: get().tasks.filter((t) => !(t.auto && t.title.includes('importerade'))) }) }
       if (n === 4) {
         const ids = get().products.filter((p) => p.family === 'led-arbetslampa' && p.source === 'Register').map((p) => p.id)
-        get().patchProducts(ids, (p) => ({ ...p, code: '94054239', duty: 2.7, suggested: null, status: 'Verifierad', reason: 'Kod, material och ursprung kontrollerade', regulationId: undefined, erpSynced: true }))
+        get().patchProducts(ids, (p) => ({ ...p, code: '94054239', duty: tariff('94054239')?.duty ?? null, suggested: null, status: 'Verifierad', reason: 'Kod, material och ursprung kontrollerade', regulationId: undefined, erpSynced: true }))
         const original = generateShipments(get().products.filter((p) => /^P\d/.test(p.id)))
         const hit = new Set(ids)
         set({ regs: get().regs.map((r) => (r.id === SCENARIO_REG ? { ...structuredClone(REGULATIONS[0]) } : r)), notifications: get().notifications.filter((x) => !x.to.includes(SCENARIO_REG)), tasks: get().tasks.filter((t) => t.ref?.id !== SCENARIO_REG), shipments: get().shipments.map((s) => (s.lines.some((l) => hit.has(l.productId)) ? original.find((o) => o.id === s.id) ?? s : s)) })
@@ -701,8 +701,11 @@ export const useStore = create<State>()((set, get) => {
       try {
         const x = await idbGet<Saved>(KEY)
         if (x) {
-          const base = get().products, map = new Map(x.products.map((p) => [p.id, p]))
-          const products = [...x.products.filter((p) => !get().index.has(p.id)), ...base.map((p) => map.get(p.id) ?? p)]
+          const base = get().products, map = new Map<string, Product>()
+          // Tullsatsen läses om, så att sparade produkter får satsen ur den tulldata som följer med appen
+          const saved = x.products.map((p) => (p.code ? { ...p, duty: tariff(p.code)?.duty ?? null } : p))
+          for (const p of saved) map.set(p.id, p)
+          const products = [...saved.filter((p) => !get().index.has(p.id)), ...base.map((p) => map.get(p.id) ?? p)]
           const { products: _p, ...rest } = x
           setDisplayCurrency(x.settings.currency)
           set({ ...rest, products, index: new Map(products.map((p, i) => [p.id, i])), counts: countProducts(products), dirty: new Set(map.keys()) })

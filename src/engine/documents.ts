@@ -97,20 +97,50 @@ const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolea
 /** Kollin anges som pallar när godset är tungt nog för det, annars som kartonger. */
 const packUnit = (net: number, packages: number) => (packages > 0 && net / packages < 60 ? 'cartons' : 'pallets')
 /** Sammanlagda uppgifter räknade ur raderna. Ett dokuments huvud ska alltid gå att härleda så här. */
-export function totalsOf(lines: DocLine[], currency = '') {
+export function totalsOf(lines: DocLine[], currency = '', /** Frakt, moms och rabatt som ingår i totalbeloppet. */ extra = 0) {
   const sum = (k: keyof DocLine) => lines.reduce((a, l) => a + (parseNumber(l[k]) ?? 0), 0)
   return {
     article: uniq(lines.map((l) => l.article)).join(', '), description: uniq(lines.map((l) => l.description)).join('; '), hsCode: uniq(lines.map((l) => l.hsCode)).join(', '), origin: uniq(lines.map((l) => l.origin)).join(', '),
-    quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount'))} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
+    quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount') + extra)} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
   }
+}
+const TWO_WAYS = /kan läsas både/
+/** Sant när en frakt, moms eller rabatt i dokumentet kan läsas på två sätt. */
+export const unsureCharge = (issues: string[]) => issues.some((x) => TWO_WAYS.test(x) && !x.startsWith('Rad '))
+/** Varningar som står kvar när en människa har sparat uppgifterna. Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt. */
+export function openIssues(issues: string[], lines: DocLine[], chargeConfirmed: boolean): string[] {
+  return issues.filter((x) => {
+    if (!TWO_WAYS.test(x)) return false
+    if (!x.startsWith('Rad ')) return !chargeConfirmed
+    const v = x.match(/(?:: |vikten )([\d.,\s]+)[^:]* kan läsas både/)?.[1].trim()
+    return !!v && lines.some((l) => [l.quantity, l.unitPrice, l.netWeight, l.amount].some((c) => c.startsWith(v)))
+  })
+}
+/**
+ * Räknar om de summor som kommer från raderna när en människa har ändrat ett uppladdat dokument. En summa som står
+ * i dokumentet, eller som människan har skrivit själv, behålls och räknas inte längre som beräknad.
+ */
+export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, lines: DocLine[], extra = before.reading?.extra): { fields: DocRecord['fields']; derived: FieldKey[] } {
+  const all = { ...fields }, derived: FieldKey[] = []
+  if (!lines.length) return { fields: all, derived }
+  const sums = totalsOf(lines, fields.currency ?? '', extra)
+  for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) {
+    const untouched = before.reading?.derived?.includes(k) && all[k] === before.fields[k]
+    if ((untouched || !all[k]?.trim()) && lines.some((x) => x[l])) { all[k] = sums[k]; derived.push(k) } else if (untouched) delete all[k]
+  }
+  return { fields: all, derived }
 }
 /** Ändrar fält i ett dokument. Har dokumentet en enda varurad följer raden med, så att rad och huvud inte kan skilja sig. */
 export function patchDoc(d: DocRecord, patch: Partial<Record<FieldKey, string>>): DocRecord {
-  const fields = { ...d.fields, ...patch }
+  const fields = { ...d.fields, ...patch }, derived = d.reading?.derived?.filter((k) => patch[k] === undefined || patch[k] === d.fields[k])
+  // En summa som har rättats är inte längre räknad ur raderna
+  if (d.reading?.derived) d = { ...d, reading: { ...d.reading, derived } }
   if (d.lines?.length !== 1) return { ...d, fields }
   const line = { ...d.lines[0] }
   for (const k of ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight'] as const) if (patch[k] !== undefined) line[k] = patch[k]!
-  if (patch.total !== undefined) line.amount = patch.total.replace(/\s*[A-Z]{3}$/, '')
+  // Frakt, moms och rabatt ingår i totalbeloppet men inte i varans belopp
+  const extra = d.reading?.extra ?? 0, total = parseNumber(patch.total)
+  if (patch.total !== undefined) line.amount = extra && total !== null ? money(total - extra) : patch.total.replace(/\s*[A-Z]{3}$/, '')
   return { ...d, fields, lines: [line] }
 }
 
@@ -298,11 +328,11 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
   if (inv) {
     const q = parseNumber(inv.fields.quantity), u = parseNumber(inv.fields.unitPrice), t = parseNumber(inv.fields.total)
     const can = q !== null && u !== null && t !== null
-    const ok = can && Math.abs(q * u - t) <= Math.max(1, t * 0.005)
+    const extra = inv.reading?.extra ?? 0, ok = can && Math.abs(q * u + extra - t) <= Math.max(1, t * 0.005)
     checks.push({ key: 'sum', label: 'Antal × pris = totalbelopp', group: 'Mellan dokument', values: { invoice: inv.fields.total }, status: !can ? 'Ej kontrollerbar' : ok ? 'Godkänd' : 'Fel', finding: can && !ok ? 'BELOPP' : undefined, note: !can ? 'Flera varurader eller uppgift saknas' : undefined })
     if (can && !ok) findings.push({
-      id: 'BELOPP', code: 'BELOPP', severity: 'Varning', title: 'Fakturans totalbelopp stämmer inte', what: `${num(q)} × ${u} ger ${num(q * u)}, men fakturan anger ${inv.fields.total}.`, refs: [ref(inv, 'total', true), ref(inv, 'unitPrice', false), ref(inv, 'quantity', false)],
-      consequence: 'Tullvärdet utgår från fakturan. Fel belopp kan ge fel tull och moms.', recommendation: 'Begär en rättad faktura eller en förklaring till tillägget.', fix: [{ type: 'invoice', field: 'total', value: `${num(q * u)}.00 ${inv.fields.currency ?? ''}`.trim() }], state: 'Öppen',
+      id: 'BELOPP', code: 'BELOPP', severity: 'Varning', title: 'Fakturans totalbelopp stämmer inte', what: `${num(q)} × ${u} ger ${Number.isInteger(q * u) ? num(q * u) : money(q * u)}${extra ? `, och med frakt, moms och liknande (${money(extra)}) blir det ${money(q * u + extra)}` : ''}, men fakturan anger ${inv.fields.total}.`, refs: [ref(inv, 'total', true), ref(inv, 'unitPrice', false), ref(inv, 'quantity', false)],
+      consequence: 'Tullvärdet utgår från fakturan. Fel belopp kan ge fel tull och moms.', recommendation: 'Begär en rättad faktura eller en förklaring till tillägget.', fix: [{ type: 'invoice', field: 'total', value: `${money(q * u + extra)} ${inv.fields.currency ?? ''}`.trim() }], state: 'Öppen',
     })
     checks.push({ key: 'currency', label: 'Valuta angiven', group: 'Mot regler', values: { invoice: inv.fields.currency }, status: inv.fields.currency ? 'Godkänd' : 'Ej kontrollerbar' })
     checks.push({ key: 'incoterm', label: 'Leveransvillkor angivet', group: 'Mot regler', values: { invoice: inv.fields.incoterm }, status: inv.fields.incoterm ? 'Godkänd' : 'Ej kontrollerbar' })
@@ -388,23 +418,33 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
     // Hela artikelnummer räknas, så att A-1 inte hittas inuti A-10.
     const hasSku = (text: string, sku: string) => new RegExp(`(^|[^A-Z0-9-])${skuOf(sku).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Z0-9-])`).test(text.toUpperCase())
     const want = expected ?? [], multi = want.length > 1 || products.length > 1
+    // En artikel kan stå på flera rader i ett dokument utifrån, till exempel en rad per pall. Då gäller summan.
+    const qtyOf = (rows: DocLine[], sku: string) => { const xs = rows.filter((l) => skuOf(l.article) === skuOf(sku)).map((l) => parseNumber(l.quantity)); return xs.some((x) => x === null) ? null : xs.reduce<number>((a, x) => a + x!, 0) }
     const checked = docs.filter((d) => LINE_FIELDS[d.type])
     for (const d of checked) {
       const cols = LINE_FIELDS[d.type]!, name = DOC[d.type].sv
       if (!d.lines?.length) {
-        if (multi) add(d, 'article', `${name} redovisar inte varorna per produkt. Antal och vikt per artikel kan inte kontrolleras.`, d.source !== 'Uppladdad')
+        if (d.reading?.issues.length) d.reading.issues.forEach((x) => add(d, 'article', `${name}: ${x}`, false))
+        else if (multi) add(d, 'article', `${name} redovisar inte varorna per produkt. Antal och vikt per artikel kan inte kontrolleras.`, d.source !== 'Uppladdad')
         else if (want.length === 1) {
           const q = parseNumber(d.fields.quantity)
           if (q !== null && q !== want[0].qty) add(d, 'quantity', `${name} anger ${num(q)} st av ${want[0].sku}. Försändelsen har ${num(want[0].qty)} st.`)
         }
         continue
       }
-      const rows = d.lines
+      const rows = d.lines, unsure = d.source === 'Uppladdad' && !d.reading?.confirmed
+      // Det som inte kunde läsas säkert ur filen varnas alltid för, även när resten stämmer
+      const unread = (text: string) => problems.push({ d, field: 'article', text, hard: false })
+      d.reading?.issues.forEach((x) => unread(`${name}: ${x}`))
+      const nameless = rows.some((l) => !l.article.trim())
       rows.forEach((l, i) => {
+        if (!l.article.trim()) { if (!d.reading?.issues.some((x) => x.includes('saknar artikelnummer'))) unread(`${name}, rad ${i + 1}: artikelnummer saknas.`); return }
+        if (!l.quantity.trim() && !d.reading?.issues.some((x) => x.startsWith(`Rad ${i + 1} (`) && x.includes('antalet'))) unread(`${name}, rad ${i + 1}: antal saknas för ${l.article}.`)
         const hits = products.some((p) => skuOf(p.sku) === skuOf(l.article)) ? [] : products.filter((p) => hasSku(l.article, p.sku))
         if (/[,;]/.test(l.article) || hits.length > 1) add(d, 'article', `${name}, rad ${i + 1}: flera artikelnummer på samma rad (${l.article}). Varje produkt ska ha en egen rad.`)
-        if (rows.findIndex((x) => skuOf(x.article) === skuOf(l.article)) !== i) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} står på mer än en rad.`)
+        if (rows.findIndex((x) => skuOf(x.article) === skuOf(l.article)) !== i) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} står på mer än en rad.`, !unsure)
         const p = products.find((x) => skuOf(x.sku) === skuOf(l.article)), q = parseNumber(l.quantity)
+        if (!p && !want.length && known && !hits.length) add(d, 'article', `${name}, rad ${i + 1}: ${l.article} finns inte i produktregistret.`, false)
         if (p) {
           if (cols.includes('hsCode') && l.hsCode && p.code && !kn8(p.code).startsWith(kn8(l.hsCode))) add(d, 'hsCode', `${name}, rad ${i + 1}: ${l.article} har varukod ${l.hsCode}. Registret har ${fmtCode(kn8(p.code))}.`, false)
           if (cols.includes('origin') && l.origin && p.origin && (countryFromText(l.origin) ?? lower(l.origin)) !== p.origin) add(d, 'origin', `${name}, rad ${i + 1}: ${l.article} har ursprung ${l.origin}. Registret har ${country(p.origin)}.`)
@@ -418,21 +458,21 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
       })
       for (const w of want) {
         const row = rows.find((l) => skuOf(l.article) === skuOf(w.sku))
-        if (!row) { if (!rows.some((l) => hasSku(l.article, w.sku))) add(d, 'article', `${name} saknar rad för ${w.sku}, ${num(w.qty)} st enligt försändelsen.`); continue }
-        const q = parseNumber(row.quantity)
+        if (!row) { if (!rows.some((l) => hasSku(l.article, w.sku))) add(d, 'article', `${name} saknar rad för ${w.sku}, ${num(w.qty)} st enligt försändelsen.`, !(unsure && (nameless || d.reading?.issues.length))); continue }
+        const q = qtyOf(rows, w.sku)
         if (q !== null && q !== w.qty) add(d, 'quantity', `${name} anger ${num(q)} st av ${w.sku}. Försändelsen har ${num(w.qty)} st.`)
       }
-      if (want.length) for (const l of rows) if (!/[,;]/.test(l.article) && !want.some((w) => skuOf(w.sku) === skuOf(l.article))) add(d, 'article', `${name} har en rad för ${l.article}, som inte finns i försändelsen.`)
+      if (want.length) for (const l of rows) if (l.article.trim() && !/[,;]/.test(l.article) && !want.some((w) => skuOf(w.sku) === skuOf(l.article))) add(d, 'article', `${name} har en rad för ${l.article}, som inte finns i försändelsen.`)
       // Radernas summor ska ge dokumentets huvuduppgifter
-      const sums = totalsOf(rows), eq = (a: number | null, b: number | null, tol: number) => a === null || b === null || Math.abs(a - b) <= tol
-      if (!eq(parseNumber(d.fields.quantity), parseNumber(sums.quantity), 0)) add(d, 'quantity', `${name}: raderna summerar till ${sums.quantity.replace(' pcs', ' st')}, men dokumentet anger ${d.fields.quantity}.`)
-      if (cols.includes('netWeight') && !eq(parseNumber(d.fields.netWeight), parseNumber(sums.netWeight), Math.max(0.5, (parseNumber(sums.netWeight) ?? 0) * 0.005))) add(d, 'netWeight', `${name}: radernas nettovikt är ${sums.netWeight}, men dokumentet anger ${d.fields.netWeight}.`)
-      if (cols.includes('amount') && !eq(parseNumber(d.fields.total), parseNumber(sums.total), Math.max(1, (parseNumber(sums.total) ?? 0) * 0.005))) add(d, 'total', `${name}: radbeloppen summerar till ${sums.total}, men dokumentet anger ${d.fields.total}.`, false)
+      const sums = totalsOf(rows), extra = d.reading?.extra ?? 0, doubt = unsure ? ' Antingen är summan fel i dokumentet eller så är en rad inte läst. Jämför med filen.' : '', eq = (a: number | null, b: number | null, tol: number) => a === null || b === null || Math.abs(a - b) <= tol
+      if (!eq(parseNumber(d.fields.quantity), parseNumber(sums.quantity), 0)) add(d, 'quantity', `${name}: raderna summerar till ${sums.quantity.replace(' pcs', ' st')}, men dokumentet anger ${d.fields.quantity}.${doubt}`, !unsure)
+      if (cols.includes('netWeight') && !eq(parseNumber(d.fields.netWeight), parseNumber(sums.netWeight), Math.max(0.5, (parseNumber(sums.netWeight) ?? 0) * 0.005))) add(d, 'netWeight', `${name}: radernas nettovikt är ${sums.netWeight}, men dokumentet anger ${d.fields.netWeight}.${doubt}`, !unsure)
+      if (cols.includes('amount') && !eq(parseNumber(d.fields.total), (parseNumber(sums.total) ?? 0) + extra, Math.max(1, (parseNumber(sums.total) ?? 0) * 0.005))) add(d, 'total', `${name}: radbeloppen summerar till ${sums.total}${extra ? ` och övriga poster till ${money(extra)}` : ''}, men dokumentet anger ${d.fields.total}.${doubt}`, false)
     }
     // Samma artikel ska ha samma antal i alla dokument som redovisar rader
     const withRows = checked.filter((d) => d.lines?.length)
     for (const sku of uniq(withRows.flatMap((d) => d.lines!.map((l) => skuOf(l.article))))) {
-      const seen = withRows.flatMap((d) => { const l = d.lines!.find((x) => skuOf(x.article) === sku); return l ? [{ d, q: parseNumber(l.quantity) }] : [] })
+      const seen = withRows.flatMap((d) => { return d.lines!.some((x) => skuOf(x.article) === sku) ? [{ d, q: qtyOf(d.lines!, sku) }] : [] })
       if (seen.length > 1 && seen.some((x) => x.q !== seen[0].q)) { const odd = seen.find((x) => x.q !== seen[0].q)!; add(odd.d, 'quantity', `${sku}: ${seen.map((x) => `${DOC[x.d.type].sv.toLowerCase()} ${x.q === null ? 'utan antal' : `${num(x.q)} st`}`).join(', ')}.`) }
     }
     const texts = uniq(problems.map((x) => x.text)), hard = problems.some((x) => x.hard)
@@ -440,11 +480,11 @@ export function reviewDocuments({ docs, products, required, expectedNet, expecte
     if (texts.length) {
       const seenRef = new Set<string>()
       findings.push({
-        id: 'RADER', code: 'RADER', severity: hard ? 'Kritiskt fel' : 'Varning', title: texts.length === 1 ? 'En varurad stämmer inte' : `${texts.length} fel i varuraderna`, what: texts.join(' '),
+        id: 'RADER', code: 'RADER', severity: hard ? 'Kritiskt fel' : 'Varning', title: hard ? (texts.length === 1 ? 'En varurad stämmer inte' : `${texts.length} fel i varuraderna`) : texts.length === 1 ? 'En uppgift i varuraderna behöver kontrolleras' : `${texts.length} uppgifter i varuraderna behöver kontrolleras`, what: texts.join(' '), ...(texts.length > 1 ? { points: texts } : {}),
         refs: problems.filter((x) => { const k = `${x.d.id}:${x.field}`; if (seenRef.has(k)) return false; seenRef.add(k); return true }).map((x) => ref(x.d, x.field, true)),
         registry: want.length ? want.map((w) => `${w.sku}: ${num(w.qty)} st`).join(', ') : undefined,
         consequence: 'Tulldeklarationen görs per varupost. Sammanslagna eller felaktiga rader ger fel antal, vikt och värde per vara, även när summorna ser rätt ut.',
-        recommendation: 'Rätta raderna så att varje produkt står på en egen rad med sitt eget antal, sin vikt och sin varukod. Skapa sedan en ny version.', fix: [], state: 'Öppen',
+        recommendation: problems.some((x) => x.d.source === 'Uppladdad') && !hard ? 'Jämför raderna med filen. Är de fel lästa rättar du dem under Rätta raderna. Är dokumentet fel begär du ett rättat från utfärdaren.' : 'Rätta raderna så att varje produkt står på en egen rad med sitt eget antal, sin vikt och sin varukod. Skapa sedan en ny version.', fix: [], state: 'Öppen',
       })
     }
   }
@@ -474,6 +514,8 @@ const same = (a: string, b?: string) => !!b && a.replace(/\s/g, '').toLowerCase(
  * Ger null när avvikelsen gäller olika slags uppgifter, eftersom ett gemensamt värde då saknar mening.
  */
 export function unifyPlan(f: Finding): UnifyPlan | null {
+  // Fel i enskilda varurader går inte att rätta med ett gemensamt värde för hela dokumentet
+  if (f.code === 'RADER') return null
   const fields = new Set(f.refs.filter((r) => r.deviates).map((r) => r.field))
   if (fields.size !== 1) return null
   const field = [...fields][0], refs = f.refs.filter((r) => r.field === field && r.value.trim()), options: UnifyOption[] = []
@@ -509,7 +551,8 @@ export const docTitle = (d: Pick<DocRecord, 'type' | 'source' | 'draftOnly'>) =>
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
 export const creatable = (s?: Shipment, docs: DocRecord[] = []): DocType[] => {
   const issued = new Set(activeDocs(docs).filter((d) => d.type in DRAFT_ONLY && !isInstruction(d)).map((d) => d.type))
-  return (s ? requiredDocs(s).filter((t) => t !== 'spec') : (['invoice', 'packing', 'bl'] as DocType[])).filter((t) => !issued.has(t))
+  // Dokument som någon annan utfärdar skapas inte här. De begärs med requestFor.
+  return (s ? requiredDocs(s).filter((t) => t !== 'spec') : (['invoice', 'packing'] as DocType[])).filter((t) => !issued.has(t) && !(t in DRAFT_ONLY))
 }
 /** Gällande dokument som skapats i ClearPort. De uppdateras alltid tillsammans. */
 export const createdDocs = (docs: DocRecord[]) => activeDocs(docs).filter((d) => d.source === 'Skapad')
@@ -608,4 +651,59 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
       fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])), ...(cols ? { lines: lines.map((l) => ({ ...l })) } : { facts: lines.map((l) => ({ ...l })) }),
     }
   })
+}
+
+/** Ett färdigt meddelande till den som utfärdar dokumentet. ClearPort skickar inget själv. */
+export interface DocRequest { to: string; how: string; subject: string; body: string }
+/** Dokument som utfärdas av någon annan och därför begärs i stället för att skapas. */
+export const requestable = (t: DocType) => t in DRAFT_ONLY
+/** Dokumenten som går att begära när ingen försändelse är vald, i den ordning de visas. */
+export const REQUESTABLE: DocType[] = ['bl', 'cmr', 'coo']
+/**
+ * Uppgifterna en begäran ska bära: det som står i den gällande fakturan och packlistan, även när de kommer utifrån.
+ * Försändelsen och registret fyller bara i det som dokumenten saknar. Skiljer sig dokumenten åt gäller fakturan.
+ */
+export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
+  const out = factsFor(docs, s, products), act = activeDocs(docs)
+  const src = (['packing', 'invoice'] as DocType[]).map((t) => act.find((d) => d.type === t && d.source !== 'Skapad')).filter((d): d is DocRecord => !!d)
+  for (const d of src) for (const k of HEAD) if (d.fields[k]) out.fields[k] = d.fields[k]
+  // Det uppladdade dokumentet avgör där det har en uppgift. Det som dokumentet saknar behålls från den rad som redan är känd.
+  const known = out.lines, keep = (v: string | undefined, old: string | undefined) => v?.trim() || old || ''
+  const num = (v: string | undefined, old: string | undefined) => raw(v) || old || ''
+  const rows = src.filter((d) => d.lines?.length), full = rows.at(-1)
+  if (full?.lines) {
+    const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
+    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article), k = known.find((x) => x.article && x.article === l.article); return { article: l.article, description: keep(l.description, k?.description), hsCode: keep(l.hsCode || o?.hsCode, k?.hsCode), origin: keep(l.origin || o?.origin, k?.origin), quantity: num(l.quantity, k?.quantity), unitPrice: num(l.unitPrice || o?.unitPrice, k?.unitPrice), netWeight: num(l.netWeight || o?.netWeight, k?.netWeight) } })
+  }
+  else if (src.length && known.length <= 1) {
+    // Dokument utan radkolumner anger varan i huvudet. Det blir en rad, men bara när det inte finns flera produkter att slå ihop.
+    const v = (k: FieldKey) => src.map((d) => d.fields[k]).filter(Boolean).at(-1), k = known[0]
+    if (v('description') || v('quantity') || k) out.lines = [{ article: keep(v('article'), k?.article), description: keep(v('description'), k?.description), hsCode: keep(v('hsCode'), k?.hsCode), origin: keep(v('origin'), k?.origin), quantity: num(v('quantity'), k?.quantity), unitPrice: num(v('unitPrice'), k?.unitPrice), netWeight: num(v('netWeight'), k?.netWeight) }]
+  }
+  return out
+}
+/**
+ * Vem som ska få begäran beror på riktningen. Vid import är det leverantören som lämnar lastinstruktionen
+ * och ansöker om ursprungsintyget, så begäran går dit. Vid export går den till transportören eller handelskammaren.
+ */
+export function requestFor(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
+  const r = requestText(type, facts, s, invoiceNo)
+  // Utan försändelse är riktningen okänd. Då pekas ingen mottagare ut, och texten säger vem det brukar vara.
+  return s ? r : { ...r, to: 'Den som utfärdar dokumentet', how: `Ingen försändelse är vald, så ClearPort vet inte om det gäller import eller export. Vid import går begäran till leverantören. Vid export går den till ${type === 'coo' ? 'handelskammaren' : type === 'bl' ? 'rederiet eller speditören' : 'transportören'}. Anpassa texten efter mottagaren.` }
+}
+function requestText(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
+  const f = facts.fields, imp = s?.direction === 'Import', ref = s?.id ?? 'our shipment'
+  const goods = docLines(facts).map((l, i) => `${i + 1}. ${[l.article, l.description, l.hsCode && `HS ${l.hsCode}`, l.origin && `origin ${l.origin}`, l.quantity, l.netWeight && `net ${l.netWeight}`].filter(Boolean).join(', ')}`)
+  const row = (label: string, v?: string) => (v?.trim() ? [`${label}: ${v.trim()}`] : [])
+  const parties = [...row('Shipper', f.seller), ...row('Consignee', f.buyer)]
+  const transport = [...row('Port of loading', f.portLoad), ...row('Port of discharge', f.portDischarge), ...row('Container', f.container), ...row('Number of packages', f.packages), ...row('Gross weight', f.grossWeight), ...row('Terms of delivery', f.incoterm)]
+  const details = [...parties, ...(type === 'coo' ? [] : transport), ...row('Commercial invoice', invoiceNo), '', 'Goods:', ...goods]
+  const check = 'Please make sure the document shows exactly these details, so that it agrees with the commercial invoice and the packing list.'
+  if (type === 'coo') {
+    if (imp) return { to: 'Leverantören', how: 'Vid import ansöker leverantören om ursprungsintyget i sitt land. Du ber om det och kontrollerar det när det kommer.', subject: `Certificate of origin for ${ref}`, body: ['Hello,', '', `Please apply for a certificate of origin for ${ref} and send us a copy as soon as it is issued.`, check, '', ...details, '', 'Kind regards'].join('\n') }
+    return { to: 'Handelskammaren', how: 'Ansökan görs normalt i handelskammarens digitala tjänst, med fakturan som bilaga. Texten nedan innehåller uppgifterna som brukar behövas.', subject: `Ansökan om ursprungsintyg, ${ref}`, body: ['Hej,', '', `Vi ansöker om ursprungsintyg för ${s?.id ?? 'vår försändelse'}. Handelsfakturan bifogas.`, '', ...details, '', 'Vänliga hälsningar'].join('\n') }
+  }
+  const doc = type === 'bl' ? 'bill of lading' : 'CMR consignment note'
+  if (imp) return { to: 'Leverantören', how: `Vid import lämnar leverantören eller dennes speditör instruktionen till transportören. Be om ett utkast och kontrollera det innan ${DOC[type].def} utfärdas.`, subject: `Draft ${doc} for ${ref}`, body: ['Hello,', '', `Please send us the draft ${doc} for ${ref} before it is issued, so that we can check it.`, check, '', ...details, '', 'Kind regards'].join('\n') }
+  return { to: type === 'bl' ? 'Rederiet eller speditören' : 'Transportören', how: type === 'bl' ? 'Lastinstruktionen lämnas oftast i rederiets portal eller via speditören, före deras stopptid. Texten nedan innehåller uppgifterna.' : 'Fraktsedeln upprättas vid lastning. Skicka uppgifterna i förväg så att den stämmer.', subject: `${type === 'bl' ? 'Shipping instruction' : 'Transport instruction'} for ${ref}`, body: ['Hello,', '', `Please issue the ${doc} for ${ref} according to the details below and send us a draft to check.`, check, '', ...details, '', 'Kind regards'].join('\n') }
 }

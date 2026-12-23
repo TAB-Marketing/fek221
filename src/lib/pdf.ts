@@ -5,6 +5,7 @@ import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
 import { code, date, duty } from './format'
+import { rateLabel } from './rate'
 
 const load = async () => new (await import('jspdf')).jsPDF({ unit: 'mm', format: 'a4' })
 // Standardfonterna i PDF klarar Latin-1. Hårda mellanslag och typografiska tecken byts ut.
@@ -33,12 +34,27 @@ export async function documentPdf(doc: DocRecord): Promise<Blob> {
   const cols = LINE_FIELDS[doc.type]
   const shown = shownLines(doc)
   if (cols && shown) {
-    if (y + 14 > 280) { d.addPage(); y = 20 }
-    d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3))
+    // En riktig tabell, så att filen går att läsa rad för rad när den laddas upp igen
+    const share = { article: 25, description: 50, hsCode: 20, origin: 22, quantity: 20, unitPrice: 24, netWeight: 22, amount: 22 }
+    const all = cols.reduce((a, k) => a + share[k], 0), width = (k: keyof typeof share) => (share[k] / all) * 166
+    const right = (k: string) => k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount'
+    const row = (cells: string[][], bold: boolean) => {
+      d.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(8)
+      let x = 26
+      cols.forEach((k, i) => { d.text(cells[i], right(k) ? x + width(k) - 2 : x, y, right(k) ? { align: 'right' } : {}); x += width(k) })
+      y += 3.8 * Math.max(...cells.map((c) => c.length)) + 1.8
+      d.setDrawColor(228).line(18, y - 4, 192, y - 4)
+    }
+    const wrap = (s: string, k: keyof typeof share) => d.splitTextToSize(t(s), width(k) - 3) as string[]
+    const head = () => { d.setFont('helvetica', 'bold').setFontSize(8).text('#', 18, y); row(cols.map((k) => wrap(LINE_LABEL[k], k)), true) }
+    if (y + 24 > 280) { d.addPage(); y = 20 }
+    d.setFont('helvetica', 'bold').setFontSize(9.5).text('Line items', 18, (y += 3)); y += 6
+    head()
     shown.forEach((l, i) => {
-      const rows = d.setFont('helvetica', 'normal').setFontSize(8.5).splitTextToSize(t(`${i + 1}. ${cols.map((k) => `${LINE_LABEL[k]}: ${l[k] || '-'}`).join(' | ')}`), 174) as string[]
-      if (y + 4.2 * rows.length > 280) { d.addPage(); y = 20 }
-      d.text(rows, 18, (y += 5.5)); y += 4.2 * (rows.length - 1)
+      d.setFont('helvetica', 'normal').setFontSize(8)
+      const cells = cols.map((k) => wrap(l[k] || '-', k))
+      if (y + 3.8 * Math.max(...cells.map((c) => c.length)) > 280) { d.addPage(); y = 20; head() }
+      d.setFont('helvetica', 'normal').setFontSize(8).text(String(i + 1), 18, y); row(cells, false)
     })
   }
   if (doc.source === 'Skapad' && doc.note) d.setFont('helvetica', 'italic').setFontSize(8.5).text(d.splitTextToSize(t(doc.note), 174) as string[], 18, y + 10 > 278 ? (d.addPage(), 20) : y + 10)
@@ -72,7 +88,7 @@ export async function classificationPdf(x: { name: string; image?: string; origi
   const img = x.image ? await toPng(x.image) : null
   if (img) d.addImage(img, 'JPEG', 144, 16, 48, 48)
   row('Produkt', x.name); row('Riktning', x.direction); row('Ursprung', x.origin); row('Sträcka', `${x.from} till ${x.to}`)
-  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Indikativ tullsats', duty(r.duty)); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
+  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Tullsats', `${duty(r.duty)} (${rateLabel(x.override?.code ?? r.taric ?? r.code)})`); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
   if (x.override) { h('Motivering till manuell ändring'); p(x.override.reason || 'Ingen motivering angiven.') }
   h('Motivering till förslaget'); r.reasons.forEach((s) => p(`- ${s}`))
   if (r.specialist) { h('Kräver mänsklig bedömning'); p(r.specialist) }
