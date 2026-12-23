@@ -625,15 +625,18 @@ export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[
   const out = factsFor(docs, s, products), act = activeDocs(docs)
   const src = (['packing', 'invoice'] as DocType[]).map((t) => act.find((d) => d.type === t && d.source !== 'Skapad')).filter((d): d is DocRecord => !!d)
   for (const d of src) for (const k of HEAD) if (d.fields[k]) out.fields[k] = d.fields[k]
+  // Det uppladdade dokumentet avgör där det har en uppgift. Det som dokumentet saknar behålls från den rad som redan är känd.
+  const known = out.lines, keep = (v: string | undefined, old: string | undefined) => v?.trim() || old || ''
+  const num = (v: string | undefined, old: string | undefined) => raw(v) || old || ''
   const rows = src.filter((d) => d.lines?.length), full = rows.at(-1)
   if (full?.lines) {
     const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
-    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article); return { article: l.article, description: l.description, hsCode: l.hsCode || o?.hsCode || '', origin: l.origin || o?.origin || '', quantity: raw(l.quantity), unitPrice: raw(l.unitPrice || o?.unitPrice), netWeight: raw(l.netWeight || o?.netWeight) } })
+    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article), k = known.find((x) => x.article && x.article === l.article); return { article: l.article, description: keep(l.description, k?.description), hsCode: keep(l.hsCode || o?.hsCode, k?.hsCode), origin: keep(l.origin || o?.origin, k?.origin), quantity: num(l.quantity, k?.quantity), unitPrice: num(l.unitPrice || o?.unitPrice, k?.unitPrice), netWeight: num(l.netWeight || o?.netWeight, k?.netWeight) } })
   }
-  else if (src.length && out.lines.length <= 1) {
+  else if (src.length && known.length <= 1) {
     // Dokument utan radkolumner anger varan i huvudet. Det blir en rad, men bara när det inte finns flera produkter att slå ihop.
-    const v = (k: FieldKey) => src.map((d) => d.fields[k]).filter(Boolean).at(-1) ?? ''
-    if (v('description') || v('quantity')) out.lines = [{ article: v('article'), description: v('description'), hsCode: v('hsCode'), origin: v('origin'), quantity: raw(v('quantity')), unitPrice: raw(v('unitPrice')), netWeight: raw(v('netWeight')) }]
+    const v = (k: FieldKey) => src.map((d) => d.fields[k]).filter(Boolean).at(-1), k = known[0]
+    if (v('description') || v('quantity') || k) out.lines = [{ article: keep(v('article'), k?.article), description: keep(v('description'), k?.description), hsCode: keep(v('hsCode'), k?.hsCode), origin: keep(v('origin'), k?.origin), quantity: num(v('quantity'), k?.quantity), unitPrice: num(v('unitPrice'), k?.unitPrice), netWeight: num(v('netWeight'), k?.netWeight) }]
   }
   return out
 }

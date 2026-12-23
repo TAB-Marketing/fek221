@@ -365,6 +365,16 @@ describe('skapa dokument ur samma uppgifter', () => {
     expect(lone.lines).toHaveLength(1)
     expect(lone.lines[0]).toMatchObject({ description: 'Wooden toy blocks', quantity: '100', netWeight: '250', origin: 'Finland' })
     expect(e.requestFor('bl', lone).body).toContain('Wooden toy blocks')
+    // Skapad faktura och uppladdad packlista utan pris, varukod och antal: fakturans uppgifter står kvar.
+    const one = { fields: { seller: 'S', buyer: 'B', currency: 'EUR', grossWeight: '270', packages: '4 pallets' }, lines: [{ article: 'A-1', description: 'Blocks', hsCode: '95030039', origin: 'Finland', quantity: '100', unitPrice: '12.5', netWeight: '250' }] }
+    const inv = e.docsFromFacts('EGEN', one, ['invoice'], [], '2026-12-22T10:00:00', 'Test')
+    const pl = { ...head('packing'), fields: { description: 'Wooden toy blocks', netWeight: '260 kg' } }
+    const mixed = e.requestFacts([...inv, pl]).lines
+    expect(mixed).toHaveLength(1)
+    expect(mixed[0]).toMatchObject({ article: 'A-1', description: 'Wooden toy blocks', quantity: '100', unitPrice: '12.5', netWeight: '260' })
+    expect(mixed[0].hsCode.replace(/\s/g, '')).toBe('95030039')
+    const plRows = { ...pl, lines: [{ article: 'A-1', description: 'Blocks', hsCode: '', origin: '', quantity: '', unitPrice: '', netWeight: '260 kg', amount: '' }] }
+    expect(e.requestFacts([...inv, plRows]).lines[0]).toMatchObject({ quantity: '100', unitPrice: '12.5', netWeight: '260', origin: 'Finland' })
     // Utan dokument utifrån är uppgifterna desamma som i skapandet.
     expect(e.requestFacts(r.docs, r.ship, r.products)).toEqual(e.factsFor(r.docs, r.ship, r.products))
   })
