@@ -69,6 +69,15 @@ const isNum = (s: string) => /^-?\s*(?:\d{1,3}(?:\s\d{3})+|\d[\d.,]*)(?:[.,]\d+)
 
 /** Beloppet sist i en text, till exempel "Moms 25 % 30 198,13". */
 const tailOf = (s: string) => s.match(new RegExp(`((?:(?<![\\wåäö])-)?\\d[\\d\\s.,]*)(?:${CUR})?\\s*$`, 'i'))?.[1].trim()
+/** Vad en summa med egen etikett gäller, till exempel "Total quantity: 10". Null när det är något som inte jämförs, undefined när etiketten inte säger det. */
+function totalKind(s: string): Kind | null | undefined {
+  if (/\b(?:net(?:to)?\s*(?:weight|wt|mass)|n\.?\s?w\b)|nettovikt/i.test(s)) return 'netWeight'
+  if (/\b(?:gross\s*(?:weight|wt|mass)|g\.?\s?w\b)|bruttovikt/i.test(s)) return 'grossWeight'
+  if (/\b(?:weight|wt|volume|cbm|measurement|m3)\b|m³|vikt|volym/i.test(s)) return null
+  if (/\b(?:packages|pkgs|cartons|ctns|pallets|plts|kollin?|kartonger|pallar)\b|^antal kolli/i.test(s)) return 'packages'
+  if (/\b(?:quantity|qty|pieces|pcs|units|antal)\b/i.test(s)) return 'quantity'
+  return undefined
+}
 /** Skriver minustal på ett sätt, även när de står som (100.00), 100.00- eller med ett typografiskt minustecken. */
 function signed(s: string): string {
   const amount = `(?:(?:${CUR}|[$€£¥])\\s*)?\\d[\\d\\s.,]*[.,]\\d{2}(?:\\s*(?:${CUR}))?`, head = TOTAL.test(s) ? '^(.*?[\\s:])?' : '^()'
@@ -340,12 +349,19 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     const q = v.quantity && isNum(v.quantity) ? v.quantity : undefined
     const id = v.article ?? (v.weak && !/^\d{1,3}\.?$/.test(v.weak) ? v.weak : undefined)
     if (totalRow && !(id && q)) {
+      // Säger etiketten vad summan gäller avgör den, annars avgör läget
+      const said = cells.length === 1 ? totalKind(text) : undefined
+      if (said !== undefined) {
+        const kept = said ?? (['netWeight', 'grossWeight'] as const).find((k) => v[k])
+        for (const k of Object.keys(v) as Kind[]) delete v[k]
+        if (kept) v[kept] = cells[0].text
+      }
       // En ensam summa under tabellen, utan egen kolumn, är ett belopp
-      const only = cells.length === 1 && !cols.some((c) => NUMERIC.has(c.kind) && cells[0].x < c.r + 0.02 && cells[0].r > c.x - 0.02)
+      const only = said === undefined && cells.length === 1 && !cols.some((c) => NUMERIC.has(c.kind) && cells[0].x < c.r + 0.02 && cells[0].r > c.x - 0.02)
       if (only) { delete v[cols[at[0]].kind]; if (!/kg|pcs|ctn/i.test(cells[0].text)) v.amount = cells[0].text }
       // Beloppet står nästan alltid längst till höger, även när rubriken hamnar i en annan kolumn
       const lastCell = cells.at(-1)!
-      if (cols.some((c) => c.kind === 'amount') && !v.amount && !/kg|pcs|ctn/i.test(lastCell.text) && at.at(-1)! >= cols.findIndex((c) => c.kind === 'unitPrice')) { v.amount = lastCell.text; if (v.unitPrice === lastCell.text) delete v.unitPrice }
+      if (said === undefined && cols.some((c) => c.kind === 'amount') && !v.amount && !/kg|pcs|ctn/i.test(lastCell.text) && at.at(-1)! >= cols.findIndex((c) => c.kind === 'unitPrice')) { v.amount = lastCell.text; if (v.unitPrice === lastCell.text) delete v.unitPrice }
       totals.push({ sub: /sub|delsumma/i.test(text), v, cols }); take(r)
       if (!/sub|delsumma/i.test(text)) closed = true
       entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue

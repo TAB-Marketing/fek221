@@ -153,6 +153,12 @@ describe('varurader ur uppladdade PDF:er', () => {
     expect(parseNumber(x.fields.total)).toBe(120); expect(x.reading?.derived).toContain('total'); expect(rader([asDoc(x)])).toBeUndefined()
     expect(parseNumber(refreshTotals(x.fields, asDoc(x), x.lines!).fields.total)).toBe(120)
   })
+  it('låter etiketten avgöra vad en ensam summa gäller', () => {
+    const X = [0.05, 0.25, 0.5, 0.65, 0.82], head = [[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10.00', '100.00'], [1, 'Grand total', '', '', '', '100.00']]
+    for (const [label, k, v] of [['Total quantity: 10', 'quantity', '10'], ['Total qty: 10 pcs', 'quantity', '10 pcs'], ['Total net weight: 55 kg', 'netWeight', '55 kg'], ['Total gross weight: 60', 'grossWeight', '60'], ['Total packages: 4', 'packages', '4'], ['Total volume: 2.5', 'packages', undefined], ['Total weight: 60 kg', 'grossWeight', undefined]] as const)
+      for (const at of [0, 4]) { const t = place([...head, [1, ...X.map((_, i) => (i === at ? label : ''))]]); expect(t.stated.amount, label).toBe('100.00'); expect(t.stated[k], label).toBe(v) }
+    for (const label of ['Total: 100.00', 'Net total: 100.00', 'Total amount: 100.00']) expect(place([head[0], head[1], [1, label]]).stated.amount, label).toBe('100.00')
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)
