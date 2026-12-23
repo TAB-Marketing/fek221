@@ -376,7 +376,9 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   res.decimal = dec
   const alts = (t?: string) => [...new Set([t ? readNumber(t, dec) : null, t ? parseNumber(strip(t)) : null, t ? formNumber(strip(t)) : null].filter((n): n is number => n !== null))]
   const hazy = (t?: string) => !!t && !dec && parseNumber(strip(t)) !== formNumber(strip(t)) && (/\.\d{3}\D*$/.test(t) || /[åäö]|antal|pris|vikt|belopp/i.test(first!.map((c) => c.label).join(' ')))
-  const foreign = /\blbs?\b|pounds?|\(g\)|\bgrams?\b/i
+  // Enheten kan stå i cellen eller bara i rubriken. Allt annat än kilo och styck varnas det för.
+  const foreign = (text: string, label: string) => { const u = text.match(/\d\s*([a-z]+)\.?\s*$/i)?.[1]; return u ? !/^(?:kgs?|kilos?|kilograms?)$/i.test(u) : /(?:^|[^a-z])(?:lbs?|pounds?|g|gr|grams?|gram|oz|ounces?|t|tons?|tonnes?|ton|mt)\)?\.?\s*$/i.test(label) }
+  const headUnit = colLabel('quantity').match(/\(([a-zåäö]+)\.?\)|\b(doz(?:ens?)?|dz|dussin|gross|met(?:er|re)s?|mtrs?|lit(?:er|re)s?|rolls?|rullar)\b/i), countedIn = headUnit?.[1] ?? headUnit?.[2] ?? ''
 
   const spaced: string[] = []
   raws.forEach((r, n) => {
@@ -401,7 +403,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
       settled = near(q * u, a)
       if (!settled) search: for (const qq of alts(v.quantity)) for (const uu of alts(v.unitPrice)) for (const aa of alts(v.amount)) if (near(qq * uu, aa)) { q = qq; u = uu; a = aa; settled = true; break search }
     }
-    const unit = (v.quantity?.match(/\d\s*([a-zåäö]+\.?)\s*$/i)?.[1] ?? v.unit ?? '').trim(), odd = unit && !COUNTED.test(unit)
+    const unit = (v.quantity?.match(/\d\s*([a-zåäö]+\.?)\s*$/i)?.[1] ?? v.unit ?? (/^(?:total|totalt|ordered|shipped|levererat)$/i.test(countedIn) ? '' : countedIn)).trim(), odd = unit && !COUNTED.test(unit)
     if (odd) { issue(`Rad ${n + 1} (${name}): antalet anges i ${unit}, inte i styck (${v.quantity}).`); q = null }
     else if (q === null) issue(`Rad ${n + 1} (${name}): antalet kunde inte läsas${v.quantity ? ` (${v.quantity})` : ''}.`)
     else if (!Number.isInteger(q)) issue(`Rad ${n + 1} (${name}): antalet är inte ett heltal (${v.quantity}). Kontrollera det.`)
@@ -410,7 +412,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     if (first!.some((c) => c.kind === 'unitPrice') && u === null) issue(`Rad ${n + 1} (${name}): priset kunde inte läsas.`)
     if (first!.some((c) => c.kind === 'amount') && a === null) issue(`Rad ${n + 1} (${name}): beloppet kunde inte läsas.`)
     let kg = net ? readNumber(net, dec) : null
-    if (net && foreign.test(`${net} ${colLabel('netWeight')}`)) { issue(`Rad ${n + 1} (${name}): vikten anges inte i kilo (${net}).`); kg = null }
+    if (net && foreign(net, colLabel('netWeight'))) { issue(`Rad ${n + 1} (${name}): vikten anges inte i kilo (${net}${/[a-z]/i.test(net) ? '' : `, ${colLabel('netWeight')}`}).`); kg = null }
     else if (first!.some((c) => c.kind === 'netWeight') && kg === null) issue(`Rad ${n + 1} (${name}): nettovikten kunde inte läsas.`)
     if (!description) description = r.detail.join(' ').trim()
     if (/\s/.test(article)) spaced.push(`${article} (rad ${n + 1})`)
@@ -436,7 +438,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     if (!texts.length) continue
     const aim = k === 'amount' ? sum('amount') + res.extra : k === 'quantity' || k === 'netWeight' ? sum(k) : null
     const t = texts.find((x) => aim !== null && read(x) !== null && near(read(x)!, aim)) ?? texts.at(-1)!, n = read(t)
-    if (n !== null) res.stated[k] = k === 'netWeight' && foreign.test(`${t} ${colLabel(k)}`) ? undefined : keep(t, n)
+    if (n !== null) res.stated[k] = (k === 'netWeight' || k === 'grossWeight') && foreign(t, colLabel(k)) ? undefined : keep(t, n)
   }
   // Betalas moms eller rabatt utanför tabellen räcker det att delsumman stämmer, men avvikelsen ska synas
   if (res.stated.amount && !near(parseNumber(res.stated.amount)!, sum('amount') + res.extra)) {

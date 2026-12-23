@@ -5,7 +5,7 @@ import { activeDocs, buildDocs, LINE_FIELDS, reviewDocuments } from '@/engine/do
 import { interpret, readPdf, type Extracted } from '@/lib/extract'
 import { parseNumber } from '@/lib/format'
 import { documentPdf } from '@/lib/pdf'
-import { columnKind, plain, readNumber } from '@/lib/tableRows'
+import { columnKind, plain, readNumber, readRows } from '@/lib/tableRows'
 import { useStore } from '@/store/store'
 
 const read = async (name: string) => { const b = readFileSync(`tests/pdf/${name}.pdf`); return interpret(await readPdf(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), `${name}.pdf`) }
@@ -17,7 +17,7 @@ describe('varurader ur uppladdade PDF:er', () => {
   it('läser centrerade celler med brutna rubriker, brutna artikelnummer och frakt', async () => {
     const x = await read('faktura-kina')
     expect(x.lines!.map((l) => [l.article, l.hsCode, l.origin, l.quantity, l.unitPrice, l.amount])).toEqual([
-      ['KS-4120', '9401 39 00', 'China', '300 pcs', '46.80', '14,040.00'], ['SB-2210', '9403 10 58', 'China', '120 pcs', '142.50', '17,100.00'], ['LP-0815', '9405 11 40', 'Vietnam', '1,250 pcs', '8.96', '11,200.00']])
+      ['KS-4120', '9401 39 00', 'China', '300 PCS', '46.80', '14,040.00'], ['SB-2210', '9403 10 58', 'China', '120 PCS', '142.50', '17,100.00'], ['LP-0815', '9405 11 40', 'Vietnam', '1,250 PCS', '8.96', '11,200.00']])
     expect(x.lines![0].description).toBe('Office chair Ergo 300, swivel, height adjustable, steel and aluminium base, textile upholstery')
     expect(x.reading).toEqual({ issues: [], extra: 850 })
     expect(x.fields).toMatchObject({ quantity: '1,670 pcs', total: '43,190.00 USD', currency: 'USD' })
@@ -87,6 +87,16 @@ describe('varurader ur uppladdade PDF:er', () => {
     st.updateDocFields('egna-test', 'x1', { quantity: '5 pcs' }, 'packing', [{ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '5 pcs', unitPrice: '', netWeight: '3 kg', amount: '' }])
     const y = useStore.getState().docsOf('egna-test')[0]
     expect(y.reading).toEqual({ issues: [], confirmed: true }); expect(rader([y])).toBeUndefined()
+  })
+  it('varnar för andra enheter än styck och kilo, även när enheten bara står i rubriken', () => {
+    const table = (qty: string, net: string, q: string, w: string) => {
+      const X = [0.05, 0.25, 0.55, 0.75], cells = [['Item No', 'Description', qty, net], ['A-1', 'Mug', q, w], ['Total', '', q, w]]
+      return readRows(cells.flatMap((r, i) => r.flatMap((str, j) => (str ? [{ str, x: X[j], y: 0.2 + i * 0.03, w: str.length * 0.008, h: 0.012, em: 0.016, page: 1 }] : []))))
+    }
+    for (const u of ['Quantity (doz)', 'Qty dozen', 'Quantity (m)']) { const t = table(u, 'Net weight', '10', '5 kg'); expect(t.lines[0].quantity, u).toBe(''); expect(t.issues.join(), u).toContain('inte i styck') }
+    for (const w of ['500 g', '500g', '44lbs', '2 t', '8 oz']) { const t = table('Quantity', 'Net weight', '10', w); expect(t.lines[0].netWeight, w).toBe(''); expect(t.issues.join(), w).toContain('inte i kilo'); expect(t.stated.netWeight, w).toBeUndefined() }
+    for (const h of ['Net weight (g)', 'Net weight (lbs)', 'Net weight, g']) { const t = table('Quantity', h, '10', '500'); expect(t.lines[0].netWeight, h).toBe(''); expect(t.issues.join(), h).toContain('inte i kilo') }
+    for (const [q, h] of [['Quantity (PCS)', 'Net weight (kg)'], ['Antal (st)', 'N.W. (KGS)'], ['Qty', 'Net weight']]) { const t = table(q, h, '10', '5'); expect(t.issues, h).toEqual([]); expect(t.lines[0].netWeight).toBe('5 kg') }
   })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
