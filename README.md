@@ -2,7 +2,7 @@
 
 Interaktiv produktdemo av en SaaS-plattform för tullklassificering och granskning av handelsdokument. Allt körs i webbläsaren. Det finns ingen backend, ingen inloggning och ingen API-nyckel, och ingen data skickas ut.
 
-> Demonstration. Företag, produkter, försändelser och de flesta regeländringar är påhittade. AI-svaren är simulerade med fasta regler. Tullsatser är indikativa och ska kontrolleras i Tulltaxan. ClearPort är ett beslutsstöd och ersätter inte Tullverket eller ett tullombud.
+> Demonstration. Företag, produkter, försändelser och de flesta regeländringar är påhittade. AI-svaren är simulerade med fasta regler. Tullsatser är märkta med källa, eller som ej verifierade, och ska kontrolleras i Tulltaxan. ClearPort är ett beslutsstöd och ersätter inte Tullverket eller ett tullombud.
 
 ## Kom igång
 
@@ -105,6 +105,24 @@ Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är S
 | Säkerhetsnivå | Satt för hand per utfall. Inte uppmätt träffsäkerhet. |
 | ERP, frakt och tulldatabaser | Simulerade. Synkroniseringen till Dynamics 365 uppdaterar det lokala registret och registreras bara en gång. |
 | Produktbilder | Renderade i 3D med `scripts/produktbilder/render.py`. |
+
+## Tulldata med källa och datum
+
+Tullsatserna i `src/data/nomenclature.ts` är inte kontrollerade och märks **Sats ej verifierad** i appen.
+Kommissionens TARIC-filer ersätter dem med satsen ur källan, rättsakten och giltighetsdatumet:
+
+1. Ladda ner `Duties Import 01-99.xlsx` och gärna `Nomenclature EN.xlsx` från [TARIC-mappen på CIRCABC](https://circabc.europa.eu/w/browse/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b).
+2. Kör `npm run tulldata -- "Duties Import 01-99.xlsx" "Nomenclature EN.xlsx"`.
+3. Kör `npm test`, granska ändringen i `src/data/tulldata.json` och bygg om.
+
+Bara registrets koder sparas, så den fristående filen fungerar utan internet. Demons datum avgör vilken sats som gäller.
+Filen uppdateras inte av sig själv. Förmåner för landgrupper (till exempel GSP), kvoter och villkor läses inte in.
+
+| Källa | Innehåll | Villkor |
+|---|---|---|
+| EU-kommissionen, TARIC på CIRCABC | Tullsatser och nomenklatur i Excel, uppdateras varje månad | Kommissionens webbplats anger CC BY 4.0 med källhänvisning. Vid nedladdningen står inget eget villkor. |
+| Tullverket, Tulltaxan fildistribution | Samma innehåll på svenska i XML, uppdateras varje vardag | Kostnadsfri och utan support. Specifikationen anger inget licensvillkor. Fråga Tullverket före kommersiellt bruk. |
+| EUR-Lex, (EU) 2026/2163 | KN 2027, gäller från 1 januari 2027 | Den enda rättsligt giltiga texten. |
 
 ## Struktur
 

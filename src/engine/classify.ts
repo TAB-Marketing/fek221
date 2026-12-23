@@ -180,8 +180,9 @@ export function classify(p: Profile, a: Answers, ctx: ClassifyContext, threshold
   if (isEu(ctx.from) && isEu(ctx.to)) notes.push('Handel inom EU kräver normalt ingen vanlig import- eller exportdeklaration. Varukoden behövs bland annat för Intrastat.')
   else if (!isEu(ctx.to)) notes.push('Destinationslandet kan ha en egen nationell underindelning efter de sex HS-siffrorna. Kontrollera koden med mottagaren.')
   if (imp && t && !t.taric) notes.push('De två sista TARIC-siffrorna ingår inte i demoutdraget och måste fastställas i Tulltaxan.')
-  if (imp && t && t.duty === null) notes.push('Demon anger ingen tullsats för den här koden. Kontrollera aktuell sats i Tulltaxan.')
-  if (imp && t?.duty) notes.push('Tullsatsen är indikativ. Den beror på ursprung, datum, förmåner och eventuella tilläggstullar.')
+  if (imp && t && t.rate.status === 'unverified') notes.push('Tullsatsen är inte kontrollerad mot en officiell källa. Kontrollera aktuell sats i Tulltaxan.')
+  else if (imp && t && t.duty === null) notes.push('Koden har ingen enkel tullsats i TARIC-filen. Kontrollera aktuell sats i Tulltaxan.')
+  if (imp && t) notes.push('Tullen beror även på ursprung, datum, förmåner och eventuella tilläggstullar.')
   return {
     ...o, code: c, hs: c?.slice(0, 6) ?? null, kn: kn8(c) || null, taric: imp ? t?.taric ?? null : null, tariftext: t?.text ?? '', duty: imp ? t?.duty ?? null : isEu(ctx.from) && isEu(ctx.to) ? 0 : null, simulated: !!t?.simulated,
     needsHuman: !c || o.confidence < threshold || !!o.specialist, notes,

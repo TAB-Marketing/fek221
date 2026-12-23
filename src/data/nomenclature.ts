@@ -1,11 +1,16 @@
+import { rateFor, type Rate } from './tulldata'
+
 /**
  * Utdrag ur KN-strukturen som demon använder. Koderna följer KN 2026, men texterna är förkortade
- * och tullsatserna är INDIKATIVA (tredjelandstull, utan förmåner eller särskilda åtgärder).
+ * och tullsatserna är OVERIFIERADE. När TARIC-filen är inläst (npm run tulldata) ersätter `tariff` dem med källans sats.
  * `duty: null` betyder att demon medvetet inte anger någon sats utan hänvisar till Tulltaxan.
  * `taric: null` betyder att de två sista siffrorna måste fastställas i Tulltaxan.
  * I drift ersätts modulen av en TariffSource, se services/ports.ts.
  */
 export interface TariffLine { text: string; duty: number | null; taric: string | null; simulated?: boolean; retired?: boolean }
+
+/** En rad ur utdraget med besked om var tullsatsen kommer ifrån. */
+export interface RatedLine extends TariffLine { rate: Rate }
 
 export const RULE_VERSION = 'KN 2026 · demoutdrag'
 
@@ -76,9 +81,13 @@ export const TARIFF: Record<string, TariffLine> = {
 }
 
 export const norm = (c?: string | null) => (c ?? '').replace(/\s/g, '')
-export const tariff = (c?: string | null): TariffLine | undefined => {
+export const tariff = (c?: string | null): RatedLine | undefined => {
   const n = norm(c)
-  return TARIFF[n] ?? TARIFF[n.slice(0, 8)]
+  const t = TARIFF[n] ?? TARIFF[n.slice(0, 8)]
+  if (!t) return undefined
+  if (t.simulated) return { ...t, rate: { status: 'simulated', duty: null } }
+  const rate = rateFor(n.length === 10 ? n : n.slice(0, 8))
+  return { ...t, duty: rate.status === 'unverified' ? t.duty : rate.duty, rate }
 }
 export const kn8 = (c?: string | null) => norm(c).slice(0, 8)
 
