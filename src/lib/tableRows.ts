@@ -491,11 +491,13 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   // Frakt, moms och rabatt ingår i slutsumman när de står före den. Det avgörs av läget och aldrig av att räkningen råkar gå ihop.
   const end = last.filter((t) => t.v.amount && isNum(t.v.amount)).at(-1), until = end ? totals.indexOf(end) : Infinity
   const value = (c: { amount: string }) => { const n = read(c.amount.replace('-', '')); return n === null ? null : c.amount.includes('-') ? -n : n }
-  for (const [i, c] of charges.entries()) {
+  const counted: typeof charges = []
+  for (const c of charges) {
     const n = value(c)
     // Summan av avgifter av samma slag, som redan är lästa var för sig, räknas inte en gång till
-    if (c.sum && n !== null) { const same = charges.slice(0, i).filter((x) => covers(c.text, x.text)); if (same.length && near(same.reduce((s, x) => s + (value(x) ?? 0), 0), n)) continue }
+    if (c.sum && n !== null) { const same = counted.filter((x) => covers(c.text, x.text)); if (same.length && near(same.reduce((s, x) => s + (value(x) ?? 0), 0), n)) continue }
     if (n === null || c.included) continue
+    counted.push(c)
     if (c.after <= until) res.extra += n
     else if (end!.sub || !/\b(?:vat|moms)\b/i.test(c.text)) issue(`${c.text} (${c.amount}) står efter summan ${end!.v.amount} och är inte medräknad. Kontrollera totalbeloppet.`)
   }

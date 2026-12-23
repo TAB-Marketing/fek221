@@ -165,6 +165,7 @@ describe('varurader ur uppladdade PDF:er', () => {
     for (const x of ['Total freight', 'Total VAT', 'Summa moms', 'Total amount of freight']) { expect(run(row(x, '20.00'), row('Grand total', '120.00')), x).toEqual([20, '120.00', 0]); expect(run([1, `${x}: 20.00`], row('Grand total', '120.00')), x).toEqual([20, '120.00', 0]) }
     expect(run(row('Total discount', '20.00'), row('Grand total', '80.00'))).toEqual([-20, '80.00', 0])
     expect(run(row('Freight', '15.00'), row('Insurance', '5.00'), row('Total freight and insurance', '20.00'), row('Grand total', '120.00'))).toEqual([20, '120.00', 0])
+    expect(run(row('Freight', '15.00'), row('Insurance', '5.00'), row('Total freight and insurance', '20.00'), row('Total shipping and insurance', '20.00'), row('Grand total', '120.00'))).toEqual([20, '120.00', 0])
     expect(run(row('Freight', '20.00'), row('Total VAT', '20.00'), row('Grand total', '140.00'))).toEqual([40, '140.00', 0])
     expect(run(row('VAT', '25.00'), row('Total incl. VAT', '125.00'))).toEqual([25, '125.00', 0])
   })
