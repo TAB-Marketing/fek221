@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DocRecord, Product } from '@/data/types'
-import { activeDocs, buildDocs, LINE_FIELDS, refreshTotals, reviewDocuments } from '@/engine/documents'
+import { activeDocs, buildDocs, LINE_FIELDS, patchDoc, refreshTotals, reviewDocuments } from '@/engine/documents'
 import { interpret, readPdf, type Extracted } from '@/lib/extract'
 import { parseNumber } from '@/lib/format'
 import { documentPdf } from '@/lib/pdf'
@@ -170,9 +170,13 @@ describe('varurader ur uppladdade PDF:er', () => {
   })
   it('föreslår ett totalbelopp som innehåller frakten', () => {
     const d = asDoc({ type: 'invoice', fields: { quantity: '10 pcs', unitPrice: '10.00', total: '130.00 USD', currency: 'USD' }, boxes: {}, text: '', draft: false, reading: { issues: [], extra: 20 } })
+    const lines = [{ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10.00', netWeight: '', amount: '100.00' }]
     const f = reviewDocuments({ docs: [d], products: [], required: [] }).findings.find((x) => x.code === 'BELOPP')!
     expect(f.fix?.[0].value).toBe('120.00 USD'); expect(f.what).toContain('(20.00) blir det 120.00')
-    expect(reviewDocuments({ docs: [{ ...d, fields: { ...d.fields, total: f.fix![0].value } }], products: [], required: [] }).findings.some((x) => x.code === 'BELOPP')).toBe(false)
+    // Rättelsen går samma väg som i appen, och varans eget belopp ska vara orört
+    const fixed = patchDoc({ ...d, lines }, { total: f.fix![0].value })
+    expect(fixed.lines![0].amount).toBe('100.00'); expect(rader([fixed])).toBeUndefined()
+    expect(reviewDocuments({ docs: [fixed], products: [], required: [] }).findings.some((x) => x.code === 'BELOPP')).toBe(false)
   })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)

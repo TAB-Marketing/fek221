@@ -120,11 +120,15 @@ export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, li
 }
 /** Ändrar fält i ett dokument. Har dokumentet en enda varurad följer raden med, så att rad och huvud inte kan skilja sig. */
 export function patchDoc(d: DocRecord, patch: Partial<Record<FieldKey, string>>): DocRecord {
-  const fields = { ...d.fields, ...patch }
+  const fields = { ...d.fields, ...patch }, derived = d.reading?.derived?.filter((k) => patch[k] === undefined || patch[k] === d.fields[k])
+  // En summa som har rättats är inte längre räknad ur raderna
+  if (d.reading?.derived) d = { ...d, reading: { ...d.reading, derived } }
   if (d.lines?.length !== 1) return { ...d, fields }
   const line = { ...d.lines[0] }
   for (const k of ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight'] as const) if (patch[k] !== undefined) line[k] = patch[k]!
-  if (patch.total !== undefined) line.amount = patch.total.replace(/\s*[A-Z]{3}$/, '')
+  // Frakt, moms och rabatt ingår i totalbeloppet men inte i varans belopp
+  const extra = d.reading?.extra ?? 0, total = parseNumber(patch.total)
+  if (patch.total !== undefined) line.amount = extra && total !== null ? money(total - extra) : patch.total.replace(/\s*[A-Z]{3}$/, '')
   return { ...d, fields, lines: [line] }
 }
 
