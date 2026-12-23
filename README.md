@@ -108,15 +108,16 @@ Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är S
 
 ## Tulldata med källa och datum
 
-Tullsatserna i `src/data/nomenclature.ts` är inte kontrollerade och märks **Sats ej verifierad** i appen.
-Kommissionens TARIC-filer ersätter dem med satsen ur källan, rättsakten och giltighetsdatumet:
+Tullsatserna kommer från kommissionens TARIC-filer för december 2026, publicerade 4 december. Appen visar sats, rättsakt och giltighetsdatum.
+Saknas filen används värdena i `src/data/nomenclature.ts`, och de märks då **Sats ej verifierad**. Så uppdateras datan:
 
 1. Ladda ner `Duties Import 01-99.xlsx` och gärna `Nomenclature EN.xlsx` från [TARIC-mappen på CIRCABC](https://circabc.europa.eu/w/browse/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b).
 2. Kör `npm run tulldata -- "Duties Import 01-99.xlsx" "Nomenclature EN.xlsx"`.
 3. Kör `npm test`, granska ändringen i `src/data/tulldata.json` och bygg om.
 
 Bara registrets koder sparas, så den fristående filen fungerar utan internet. Demons datum avgör vilken sats som gäller.
-Filen uppdateras inte av sig själv. Förmåner för landgrupper (till exempel GSP), kvoter och villkor läses inte in.
+Filen uppdateras inte av sig själv. Filen gäller KN 2026, så läs in en ny efter 1 januari 2027. Förmåner för landgrupper (till exempel GSP), kvoter, tullbefrielser,
+importkontroller samt avgifterna för lågvärdesförsändelser läses inte in. Demons kalkyl räknar bara med den vanliga tullen.
 
 | Källa | Innehåll | Villkor |
 |---|---|---|

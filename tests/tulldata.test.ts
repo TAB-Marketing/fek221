@@ -66,6 +66,17 @@ describe('tulldata med källa', () => {
     try { expect(classify(led, led.preset, { direction: 'Import', origin: 'CN', from: 'CN', to: 'SE' })).toMatchObject({ taric: '9405423990', duty: 2 }) }
     finally { Object.assign(TARIFF_DATA, before) }
   })
+  it('har en officiell sats för alla gällande koder i registret', () => {
+    if (!TARIFF_DATA.source) return
+    for (const [c, l] of Object.entries(TARIFF)) {
+      if (l.simulated || l.retired) continue
+      expect(tariff(l.taric ?? c)!.rate.status, c).toBe('official')
+      expect(codeExists(l.taric ?? c), c).toBe(true)
+    }
+    expect(tariff('94013000')!.rate.status).toBe('missing')
+    expect(tariff('82054000')!.duty).toBe(3.7)
+    expect(originMeasures('69111000', 'TR')).toMatchObject([{ type: '106', text: '0 %' }])
+  })
   it('stoppar fel fil och okända datum', () => {
     expect(() => readDuties([HEAD, ['a', 'b'], ['c']])).toThrow(/Duties Import/)
     expect(() => toIso('1 jan 26')).toThrow(/datumformat/)

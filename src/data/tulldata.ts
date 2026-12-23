@@ -19,7 +19,7 @@ export type Rate =
 export const TARIFF_DATA = raw as unknown as TariffData
 /** Åtgärdstyper som läses in. 103 är den vanliga tullen mot länder utan avtal. */
 export const MEASURE_TYPES: Record<string, string> = {
-  '103': 'Tull mot tredjeland', '142': 'Förmånstull', '145': 'Förmånstull vid särskild användning', '551': 'Preliminär antidumpningstull', '552': 'Slutlig antidumpningstull', '553': 'Preliminär utjämningstull', '554': 'Slutlig utjämningstull', '695': 'Tilläggstull', '696': 'Tilläggstull, skyddsåtgärd',
+  '103': 'Tull mot tredjeland', '106': 'Tull inom tullunionen', '142': 'Förmånstull', '145': 'Förmånstull vid särskild användning', '551': 'Preliminär antidumpningstull', '552': 'Slutlig antidumpningstull', '553': 'Preliminär utjämningstull', '554': 'Slutlig utjämningstull', '695': 'Tilläggstull', '696': 'Tilläggstull, skyddsåtgärd',
 }
 export const ALL_COUNTRIES = '1011'
 const inForce = (start: string, end: string | null, on: string) => start <= on && (!end || end >= on)
@@ -48,7 +48,7 @@ export function originMeasures(code: string, origin: string | null, on = DEMO_TO
   const hits = data.measures.filter((m) => m[4] !== '103' && m[3] === origin && inForce(m[1], m[2], on) && covers(m[0], code))
   return [...new Set(hits.map((m) => m[4]))].sort().map((type) => {
     const xs = hits.filter((m) => m[4] === type), texts = [...new Set(xs.map((m) => dutyText(m[5])))]
-    return { type, label: MEASURE_TYPES[type], text: texts.length === 1 ? texts[0] : `${texts.length} olika satser, beror på tillverkare eller TARIC-nummer`, legal: [...new Set(xs.map((m) => m[6]))].join(', '), codes: [...new Set(xs.map((m) => m[0]))].filter((c) => code.length === 8 && c.startsWith(code) && !c.endsWith('00')) }
+    return { type, label: MEASURE_TYPES[type], text: texts.length === 1 ? (texts[0].startsWith('Cond') ? 'villkorad sats, se rättsakten' : texts[0]) : `${texts.length} olika satser, beror på tillverkare eller TARIC-nummer`, legal: [...new Set(xs.map((m) => m[6]))].join(', '), codes: [...new Set(xs.map((m) => m[0]))].filter((c) => code.length === 8 && c.startsWith(code) && !c.endsWith('00')) }
   })
 }
 /** Finns koden i den officiella nomenklaturen det här datumet? `null` när nomenklaturfilen inte är inläst. */
