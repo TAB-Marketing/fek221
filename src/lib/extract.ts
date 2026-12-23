@@ -1,8 +1,9 @@
 import { COUNTRIES } from '@/data/nomenclature'
-import { DOC_FIELDS } from '@/engine/documents'
-import type { Box, DocType, FieldKey } from '@/data/types'
+import { DOC, DOC_FIELDS, LINE_FIELDS, totalsOf } from '@/engine/documents'
+import { parseNumber } from './format'
+import { columnKind, plain, readNumber, readRows, type Item } from './tableRows'
+import type { Box, DocLine, DocType, FieldKey, LineReading } from '@/data/types'
 
-interface Item { str: string; x: number; y: number; w: number; h: number; page: number }
 interface Line { text: string; items: Item[]; page: number }
 
 const TYPE_RULES: [DocType, RegExp][] = [
@@ -17,6 +18,8 @@ export function detectType(text: string, fileName = ''): DocType | null {
   for (const src of [head, fileName.replace(/[_-]/g, ' '), text]) for (const [t, re] of TYPE_RULES) if (re.test(src)) return t
   return null
 }
+/** Dokumenttypen när den står som rubrik, inte bara nämns i löptext. */
+export const detectHeading = (text: string): DocType | null => { for (const l of text.split('\n')) if (l.trim().length < 60) for (const [t, re] of TYPE_RULES) if ((t === 'invoice' || t === 'packing' || t === 'bl' || t === 'coo' || t === 'cmr') && re.test(l) && !/\d|:/.test(l)) return t; return null }
 const V = '\\s*(?:no\\.?|nr\\.?)?\\s*[:#]?\\s*'
 const RULES: Partial<Record<FieldKey, RegExp[]>> = {
   docNo: [new RegExp(`(?:document no|invoice no|invoice number|fakturanummer|fakturanr|packing list no|b/l no|dokumentnummer)${V}([A-Z0-9][A-Z0-9/-]{3,})`, 'i')],
@@ -63,18 +66,22 @@ export const pdfjs = () => (lib ??= (async () => {
   return m
 })())
 
-export async function readPdf(data: ArrayBuffer): Promise<{ text: string; lines: Line[] }> {
+const MAX_PAGES = 30
+export async function readPdf(data: ArrayBuffer): Promise<{ text: string; lines: Line[]; pages: number }> {
   const { getDocument } = await pdfjs()
   const doc = await getDocument({ data: data.slice(0), verbosity: 0 }).promise
   const lines: Line[] = []
-  for (let n = 1; n <= Math.min(doc.numPages, 20); n++) {
+  for (let n = 1; n <= Math.min(doc.numPages, MAX_PAGES); n++) {
     const page = await doc.getPage(n)
-    const [, , pw, ph] = page.view
+    // Vyn tar hänsyn till sidans rotation och beskärning, precis som när sidan ritas
+    const { width: pw, height: ph, transform: v } = page.getViewport({ scale: 1 })
     const items: Item[] = []
     for (const it of (await page.getTextContent()).items) {
       if (!('str' in it) || !it.str.trim()) continue
-      const h = Math.hypot(it.transform[2], it.transform[3]) || it.height
-      items.push({ str: it.str, x: it.transform[4] / pw, y: 1 - (it.transform[5] + h * 0.8) / ph, w: it.width / pw, h: (h * 1.05) / ph, page: n })
+      const t = it.transform, h = Math.hypot(t[2], t[3]) || it.height
+      const x = v[0] * t[4] + v[2] * t[5] + v[4], y = v[1] * t[4] + v[3] * t[5] + v[5]
+      const across = v[0] * t[0] + v[2] * t[1], down = v[1] * t[0] + v[3] * t[1]
+      items.push({ str: it.str, x: x / pw, y: (y - h * 0.8) / ph, w: it.width / pw, h: (h * 1.05) / ph, page: n, em: h / pw, ...(Math.abs(down) > Math.abs(across) * 0.1 || across < 0 ? { turned: true } : {}) })
     }
     items.sort((a, b) => (Math.abs(a.y - b.y) < 0.004 ? a.x - b.x : a.y - b.y))
     let cur: Item[] = []
@@ -82,8 +89,9 @@ export async function readPdf(data: ArrayBuffer): Promise<{ text: string; lines:
     for (const it of items) { if (cur.length && Math.abs(it.y - cur[0].y) > 0.006) flush(); cur.push(it) }
     flush()
   }
+  const count = doc.numPages
   await doc.loadingTask.destroy()
-  return { text: lines.map((l) => l.text).join('\n'), lines }
+  return { text: lines.map((l) => l.text).join('\n'), lines, pages: count }
 }
 function locate(lines: Line[], value: string): Box | undefined {
   const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
@@ -96,13 +104,58 @@ function locate(lines: Line[], value: string): Box | undefined {
     return { page: l.page, x, y: Math.min(...use.map((i) => i.y)), w: r - x, h: Math.max(...use.map((i) => i.h)) }
   }
 }
-export async function extractDocument(file: File): Promise<{ type: DocType; fields: Partial<Record<FieldKey, string>>; boxes: Partial<Record<FieldKey, Box>>; text: string; draft: boolean }> {
-  const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
-  const plain = /\.(txt|csv)$/i.test(file.name) || file.type.startsWith('text/')
-  const read = pdf ? await readPdf(await file.arrayBuffer()) : { text: plain ? await file.text() : '', lines: [] as Line[] }
-  const type = detectType(read.text, file.name) ?? 'invoice'
-  const fields = extractFields(read.text, type)
+/** En rad som bara består av kolumnrubriker. Den får inte läsas som "Article No: Description". */
+const isHeading = (l: Line) => new Set(l.items.map((i) => columnKind(i.str)).filter((k) => k && k !== 'other')).size >= 3
+
+export interface Extracted { type: DocType; fields: Partial<Record<FieldKey, string>>; boxes: Partial<Record<FieldKey, Box>>; text: string; draft: boolean; lines?: DocLine[]; reading?: LineReading }
+/** Tolkar textrader med lägen till fält och varurader. Skild från filläsningen så att den kan testas för sig. */
+export function interpret(read: { text: string; lines: Line[]; pages?: number }, fileName: string): Extracted {
+  const type = (read.lines.length ? detectHeading(read.lines.filter((l) => l.page === read.lines[0].page).slice(0, 4).map((l) => l.text).join('\n')) : null) ?? detectType(read.text, fileName) ?? 'invoice', draft = isDraftInstruction(read.text), cols = LINE_FIELDS[type]
   const boxes: Partial<Record<FieldKey, Box>> = {}
-  for (const [k, v] of Object.entries(fields)) { const b = locate(read.lines, v!); if (b) boxes[k as FieldKey] = b }
-  return { type, fields, boxes, text: read.text, draft: isDraftInstruction(read.text) }
+  if (!read.lines.length || !cols) {
+    const fields = extractFields(read.text, type)
+    for (const [k, v] of Object.entries(fields)) { const b = locate(read.lines, v!); if (b) boxes[k as FieldKey] = b }
+    // Text utan lägen, till exempel en csv-fil, kan inte delas upp i kolumner
+    const single = fields.article && !/[,;]/.test(fields.article) && fields.quantity
+    return { type, fields, boxes, text: read.text, draft, ...(cols && read.text.trim() && !single ? { reading: { issues: ['Inga varurader kunde läsas ur filen.'] } } : {}) }
+  }
+  const t = readRows(read.lines.flatMap((l) => l.items), (s) => { const k = detectHeading(s); return k ? DOC[k].sv : null })
+  // Fälten läses ur texten utanför tabellen, så att rubriker och rader inte tas för huvuduppgifter
+  const rest = read.lines.filter((l) => !isHeading(l)).map((l) => ({ ...l, items: l.items.filter((i) => !t.used.has(i)) })).filter((l) => l.items.length)
+  const fields = extractFields(rest.map((l) => (l.items.map((i) => i.str.trim()).join(' '))).join('\n'), type)
+  for (const [k, v] of Object.entries(fields)) { const b = locate(rest, v!); if (b) boxes[k as FieldKey] = b }
+  for (const k of ['quantity', 'netWeight', 'grossWeight', 'unitPrice', 'total'] as const) {
+    const n = t.decimal && fields[k] ? readNumber(fields[k]!, t.decimal) : null
+    if (n !== null && n !== parseNumber(fields[k])) fields[k] = `${plain(n)} ${fields[k]!.match(/[A-Za-z]+\s*$/)?.[0] ?? ''}`.trim()
+  }
+  // Valutan står ofta bara i en kolumnrubrik
+  if (DOC_FIELDS[type].includes('currency') && !fields.currency) { const c = read.text.match(/\b(USD|EUR|SEK|GBP|CNY)\b/)?.[1]; if (c) fields.currency = c }
+  const issues = [...t.issues]
+  if ((read.pages ?? 0) > MAX_PAGES) issues.push(`Filen har ${read.pages} sidor. Bara de första ${MAX_PAGES} är lästa.`)
+  if (!t.lines.length) {
+    const single = fields.article && !/[,;]/.test(fields.article) && fields.quantity
+    if (!single && !issues.length) issues.push('Inga varurader kunde läsas ur dokumentet.')
+    return { type, fields, boxes, text: read.text, draft, ...(issues.length ? { reading: { issues } } : {}) }
+  }
+  const sums = totalsOf(t.lines, fields.currency ?? '')
+  for (const k of ['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const) if (DOC_FIELDS[type].includes(k) && sums[k]) { fields[k] = sums[k]; delete boxes[k]; if (t.boxes[k]) boxes[k] = t.boxes[k] }
+  // Summor som dokumentet anger går före. Saknas de räknas de ur raderna, och då finns inget att stämma av mot.
+  const derived: FieldKey[] = []
+  const put = (k: 'quantity' | 'netWeight' | 'total', stated: string | undefined, line: 'quantity' | 'netWeight' | 'amount', unit: string) => {
+    if (!DOC_FIELDS[type].includes(k)) return false
+    if (stated) { fields[k] = /[a-z]/i.test(stated) ? stated : `${stated} ${unit}`.trim(); delete boxes[k]; return true }
+    if (fields[k]) return true
+    if (t.lines.some((l) => l[line])) { fields[k] = sums[k]; derived.push(k); if (t.boxes[line]) boxes[k] = t.boxes[line] }
+    return false
+  }
+  const checks = [put('quantity', t.stated.quantity, 'quantity', 'pcs') && t.lines.some((l) => l.quantity), put('netWeight', t.stated.netWeight, 'netWeight', 'kg') && t.lines.some((l) => l.netWeight), put('total', t.stated.amount, 'amount', fields.currency ?? '') && t.lines.some((l) => l.amount)]
+  if (t.stated.grossWeight && DOC_FIELDS[type].includes('grossWeight')) fields.grossWeight ??= /kg/i.test(t.stated.grossWeight) ? t.stated.grossWeight : `${t.stated.grossWeight} kg`
+  if (t.stated.packages && DOC_FIELDS[type].includes('packages')) fields.packages ??= t.stated.packages
+  if (!checks.some(Boolean)) issues.push('Dokumentet anger ingen summa att stämma av raderna mot. Kontrollera att ingen rad saknas.')
+  return { type, fields, boxes, text: read.text, draft, lines: t.lines, reading: { issues, ...(t.extra ? { extra: t.extra } : {}), ...(derived.length ? { derived } : {}) } }
+}
+export async function extractDocument(file: File): Promise<Extracted> {
+  const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+  const plainText = /\.(txt|csv)$/i.test(file.name) || file.type.startsWith('text/')
+  return interpret(pdf ? await readPdf(await file.arrayBuffer()) : { text: plainText ? await file.text() : '', lines: [] }, file.name)
 }

@@ -6,14 +6,14 @@ import { FAMILY, generateProducts } from '@/data/products'
 import { affects, REGULATIONS, SCENARIO_REG } from '@/data/regulations'
 import { demoShipment, generateShipments, isActive, statusFromFindings } from '@/data/shipments'
 import { type Integration, seedAudit, seedComments, seedIntegrations, seedNotifications, seedSettings, seedTasks, type Settings } from '@/data/seed'
-import type { AuditEntry, Baseline, Check, Comment, DocRecord, DocType, FieldKey, Finding, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
+import type { AuditEntry, Baseline, Check, Comment, DocLine, DocRecord, DocType, FieldKey, Finding, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
 import { type Answers, type Classification, detectAnswers, type Profile } from '@/engine/classify'
 import { profileFor } from '@/engine/profiles'
 import { activeDocs, buildDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
 import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { DEMO_TODAY, nowIso } from '@/lib/date'
-import { code as fmt, num, setDisplayCurrency } from '@/lib/format'
+import { code as fmt, num, parseNumber, setDisplayCurrency } from '@/lib/format'
 import { classifier, dynamics, reviewer } from '@/services/demo'
 
 export const CUSTOM = 'EGEN'
@@ -107,7 +107,7 @@ interface Actions {
   setReview: (p: Partial<ReviewSession>) => void
   openReview: (id: string) => void
   addDocs: (id: string, docs: DocRecord[]) => void
-  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType) => void
+  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType, lines?: DocLine[], open?: string[]) => void
   removeDoc: (shipmentId: string, docId: string) => void
   loadDemoDocs: () => void
   loadCorrected: () => void
@@ -382,7 +382,7 @@ export const useStore = create<State>()((set, get) => {
       }
     },
     addDocs: (id, docs) => { set({ docs: { ...get().docs, [id]: [...get().docsOf(id), ...docs] } }); get().setReview({ phase: 'idle', selected: null }) },
-    updateDocFields: (sid, docId, fields, type) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type } : d)) } }),
+    updateDocFields: (sid, docId, fields, type, lines, open = []) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type, ...(lines ? { lines: lines.length ? lines : undefined, reading: { ...d.reading, issues: open, confirmed: !open.length } } : {}) } : d)) } }),
     removeDoc: (sid, docId) => { set({ docs: { ...get().docs, [sid]: get().docsOf(sid).filter((d) => d.id !== docId) }, baselines: without(get().baselines, sid) }); get().setReview({ phase: 'idle', selected: null, checks: [] }) },
     loadDemoDocs: () => {
       lock.review++
@@ -417,7 +417,7 @@ export const useStore = create<State>()((set, get) => {
         const skus = new Set(docs.flatMap((d) => (d.fields.article ?? '').split(',').map((x) => x.trim().toUpperCase())).filter(Boolean))
         products = skus.size ? st.products.filter((p) => skus.has(p.sku.toUpperCase())) : []
       }
-      const q = products.length === 1 ? Number((docs.find((d) => d.fields.quantity)?.fields.quantity ?? '').replace(/[^\d]/g, '')) : 0
+      const q = products.length === 1 && new Set(docs.flatMap((d) => d.lines?.map((l) => l.article.toUpperCase()) ?? [])).size < 2 ? parseNumber(docs.find((d) => d.fields.quantity)?.fields.quantity) ?? 0 : 0
       const res = await reviewer.review({ docs, products, required: s ? requiredDocs(s) : [], expectedNet: s ? weightOf(s, products) : q ? q * products[0].weight : undefined, expected: s ? s.lines.map((l, i) => ({ sku: products[i]?.sku ?? '', qty: l.qty })).filter((x) => x.sku) : undefined })
       if (run !== lock.review) return
       const passed = res.checks.filter((c) => c.status === 'Godkänd').length

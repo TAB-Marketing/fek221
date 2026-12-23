@@ -11,7 +11,11 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     plugins: [react(), tailwindcss(), ...(single ? [viteSingleFile()] : [])],
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    resolve: { alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      // Node saknar delar av webbläsarens funktioner, så testerna använder PDF.js variant för äldre miljöer
+      ...(mode === 'test' ? [{ find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' }, { find: /^pdfjs-dist\/build\//, replacement: 'pdfjs-dist/legacy/build/' }] : []),
+    ] },
     worker: { format: 'es' as const },
     build: { outDir: single ? 'dist-single' : 'dist', assetsInlineLimit: single ? 100_000_000 : 4096, chunkSizeWarningLimit: 6000 },
   }

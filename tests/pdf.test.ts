@@ -1,0 +1,95 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import type { DocRecord, Product } from '@/data/types'
+import { activeDocs, buildDocs, LINE_FIELDS, reviewDocuments } from '@/engine/documents'
+import { interpret, readPdf, type Extracted } from '@/lib/extract'
+import { parseNumber } from '@/lib/format'
+import { documentPdf } from '@/lib/pdf'
+import { columnKind, plain, readNumber } from '@/lib/tableRows'
+import { useStore } from '@/store/store'
+
+const read = async (name: string) => { const b = readFileSync(`tests/pdf/${name}.pdf`); return interpret(await readPdf(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), `${name}.pdf`) }
+const asDoc = (x: Extracted): DocRecord => ({ id: x.type, shipmentId: 'test', version: 1, state: 'Original', source: 'Uppladdad', createdAt: '', createdBy: '', type: x.type, fields: x.fields, lines: x.lines, reading: x.reading })
+const rowsOf = (x: Extracted) => x.lines!.map((l) => [l.article, parseNumber(l.quantity)])
+const rader = (docs: DocRecord[], expected?: { sku: string; qty: number }[], products: Product[] = []) => reviewDocuments({ docs, products, required: [], expected }).findings.find((f) => f.code === 'RADER')
+
+describe('varurader ur uppladdade PDF:er', () => {
+  it('läser centrerade celler med brutna rubriker, brutna artikelnummer och frakt', async () => {
+    const x = await read('faktura-kina')
+    expect(x.lines!.map((l) => [l.article, l.hsCode, l.origin, l.quantity, l.unitPrice, l.amount])).toEqual([
+      ['KS-4120', '9401 39 00', 'China', '300 pcs', '46.80', '14,040.00'], ['SB-2210', '9403 10 58', 'China', '120 pcs', '142.50', '17,100.00'], ['LP-0815', '9405 11 40', 'Vietnam', '1,250 pcs', '8.96', '11,200.00']])
+    expect(x.lines![0].description).toBe('Office chair Ergo 300, swivel, height adjustable, steel and aluminium base, textile upholstery')
+    expect(x.reading).toEqual({ issues: [], extra: 850 })
+    expect(x.fields).toMatchObject({ quantity: '1,670 pcs', total: '43,190.00 USD', currency: 'USD' })
+    expect(rader([asDoc(x)])).toBeUndefined()
+  })
+  it('blandar inte ihop antal, kollin och antal per kartong, och stämmer av mot fakturan', async () => {
+    const x = await read('packlista-liggande'), inv = await read('faktura-kina')
+    expect(x.type).toBe('packing'); expect(rowsOf(x)).toEqual([['KS-4120', 300], ['SB-2210', 120], ['LP-0815', 1250]])
+    expect(x.lines!.map((l) => parseNumber(l.netWeight))).toEqual([3720, 4560, 3000])
+    expect(x.fields).toMatchObject({ packages: '395', netWeight: '11,280.0 kg', grossWeight: '12,380.0 kg' })
+    expect(rader([asDoc(inv), asDoc(x)])).toBeUndefined()
+    const other = asDoc({ ...x, lines: x.lines!.map((l, i) => (i === 1 ? { ...l, quantity: '110 PCS' } : i === 0 ? { ...l, quantity: '310 PCS' } : l)) })
+    expect(rader([asDoc(inv), other])?.what).toContain('KS-4120: handelsfaktura 300 st, packlista 310 st.')
+  })
+  it('läser svenska tal, enhet i egen kolumn och moms under tabellen', async () => {
+    const x = await read('faktura-svensk')
+    expect(x.lines!.map((l) => [l.article, parseNumber(l.quantity), parseNumber(l.unitPrice), parseNumber(l.amount)])).toEqual([['TR-1001', 1200, 84.5, 101400], ['HA-2002', 450, 32.25, 14512.5], ['HA-2003', 80, 61, 4880]])
+    expect(x.reading).toEqual({ issues: [], extra: 30198.13, derived: ['quantity'] }); expect(rader([asDoc(x)])).toBeUndefined()
+  })
+  it('läser 90 rader över tre sidor utan att ta med överförda summor', async () => {
+    const x = await read('faktura-tre-sidor')
+    expect(rowsOf(x)).toEqual(Array.from({ length: 90 }, (_, i) => [`WZ-${5001 + i}`, 10 * (i + 1)]))
+    expect(x.reading!.issues).toEqual([]); expect(rader([asDoc(x)])).toBeUndefined()
+  })
+  it('läser varukod, ursprung och vikt som står under raden, även när sida två saknar rubriker', async () => {
+    const x = await read('faktura-detaljrader')
+    expect(x.lines!.map((l) => [l.article, l.hsCode, l.origin, l.netWeight, parseNumber(l.unitPrice)])).toEqual([['BM-7001', '8467 21 10', 'Germany', '72 kg', 89.5], ['BM-7002', '8467 21 10', 'Germany', '61.5 kg', 129], ['TG-3100', '8203 20 00', 'Taiwan', '150 kg', 4.125], ['NY-3200', '8204 11 00', 'Taiwan', '198 kg', 3.2]])
+  })
+  it('läser en roterad sida', async () => { expect(rowsOf(await read('packlista-roterad'))).toEqual([['T-900', 2400], ['T-901', 800]]) })
+  it('varnar när filen innehåller ett dokument till', async () => {
+    const x = await read('faktura-och-packlista')
+    expect(x.type).toBe('invoice'); expect(rowsOf(x)).toEqual([['A-1', 100], ['A-2', 100]])
+    expect(rader([asDoc(x)])?.what).toContain('annat dokument från sida 2')
+  })
+  it('varnar för varje uppgift som inte går att läsa säkert och gissar inte', async () => {
+    const x = await read('packlista-osaker'), f = rader([asDoc(x)])!
+    expect(x.lines!.map((l) => l.quantity)).toEqual(['100 pcs', '', '', '5 pcs'])
+    for (const t of ['vikten 1.250 kg kan läsas både', 'antalet kunde inte läsas (TBA)', 'antalet anges i doz', 'vikten anges inte i kilo (44 lbs)', 'saknar artikelnummer', 'ingen summa att stämma av']) expect(f.what).toContain(t)
+    expect(f.severity).toBe('Varning')
+  })
+  it('varnar när raderna inte ger dokumentets summa och räknar ihop en artikel på flera rader', async () => {
+    const x = await read('packlista-fel-summa'), f = rader([asDoc(x)], [{ sku: 'A-1', qty: 100 }, { sku: 'A-2', qty: 100 }])!
+    expect(f.what).toContain('raderna summerar till 200 st, men dokumentet anger 250'); expect(f.what).not.toContain('A-1. Försändelsen')
+    expect(rader([asDoc(x)], [{ sku: 'A-1', qty: 90 }, { sku: 'A-2', qty: 100 }])?.severity).toBe('Kritiskt fel')
+  })
+  it('en faktura för en enda vara utan tabell läses som tidigare', async () => {
+    const x = await read('faktura-en-produkt')
+    expect(x.lines).toBeUndefined(); expect(x.reading).toBeUndefined(); expect(x.fields).toMatchObject({ article: 'KS-4120', quantity: '500 pcs' })
+  })
+  it('dokument som ClearPort har skrivit ut läses tillbaka med samma rader', { timeout: 60_000 }, async () => {
+    const st = useStore.getState(), ships = st.shipments.filter((s) => s.lines.length > 1).slice(0, 6)
+    expect(ships.length).toBeGreaterThan(2)
+    for (const s of ships) for (const d of activeDocs(buildDocs(s, st.linesOf(s), true)).filter((x) => LINE_FIELDS[x.type])) {
+      const x = interpret(await readPdf(await (await documentPdf(d)).arrayBuffer()), 'fil.pdf')
+      expect(x.type).toBe(d.type)
+      expect(x.lines?.map((l) => [l.article, parseNumber(l.quantity), parseNumber(l.netWeight), parseNumber(l.amount)]), `${s.id} ${d.type}`).toEqual(d.lines!.map((l) => [l.article, parseNumber(l.quantity), LINE_FIELDS[d.type]!.includes('netWeight') ? parseNumber(l.netWeight) : null, LINE_FIELDS[d.type]!.includes('amount') ? parseNumber(l.amount) : null]))
+      expect(rader([{ ...asDoc(x) }], s.lines.map((l, i) => ({ sku: st.linesOf(s)[i].sku, qty: l.qty })), st.linesOf(s)), `${s.id} ${d.type}`).toBeUndefined()
+    }
+  })
+  it('text utan läsbara rader ger en varning och inget godkännande', () => {
+    const x = interpret({ text: 'COMMERCIAL INVOICE\nInvoice No: 12345', lines: [] }, 'a.txt')
+    expect(rader([asDoc(x)])?.what).toContain('Inga varurader kunde läsas')
+  })
+  it('rader som en människa har rättat varnar inte längre', () => {
+    const st = useStore.getState(), d = { ...asDoc({ type: 'packing', fields: { quantity: '5 pcs' }, boxes: {}, text: '', draft: false, reading: { issues: ['Rad 1: oklart.'] } }), id: 'x1' }
+    st.addDocs('egna-test', [d])
+    st.updateDocFields('egna-test', 'x1', { quantity: '5 pcs' }, 'packing', [{ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '5 pcs', unitPrice: '', netWeight: '3 kg', amount: '' }])
+    const y = useStore.getState().docsOf('egna-test')[0]
+    expect(y.reading).toEqual({ issues: [], confirmed: true }); expect(rader([y])).toBeUndefined()
+  })
+  it('tolkar rubriker och tal', () => {
+    for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
+    expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)
+  })
+})

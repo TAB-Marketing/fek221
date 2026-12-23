@@ -1,15 +1,16 @@
 import { zipSync } from 'fflate'
 import { reveal } from '@/lib/scroll'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
+import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
 import { activeDocs, missingDocs, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
-import { cls, dateTime, num } from '@/lib/format'
+import { cls, dateTime, formNumber, num, parseNumber } from '@/lib/format'
+import { plain } from '@/lib/tableRows'
 import { documentPdf } from '@/lib/pdf'
 import { reviewer } from '@/services/demo'
 import { CUSTOM, REVIEW_STEPS, useStore } from '@/store/store'
@@ -60,13 +61,16 @@ export function Documents() {
         await idbSet(`file:${key}`, f).catch(() => {})
         const version = Math.max(0, ...[...docs, ...added].filter((d) => d.type === x.type).map((d) => d.version)) + 1
         if (!Object.keys(x.fields).length) blank++
-        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name, ...(x.draft ? { draftOnly: true } : {}) })
+        added.push({ id: `${id}-up-${key}`, shipmentId: id, type: x.type, fields: x.fields, boxes: x.boxes, version, state: 'Original', source: 'Uppladdad', createdAt: nowIso(), createdBy: s.userName(), fileKey: key, fileName: f.name, ...(x.lines ? { lines: x.lines } : {}), ...(x.reading ? { reading: x.reading } : {}), ...(x.draft ? { draftOnly: true } : {}) })
       } catch { s.toast(`${f.name} kunde inte läsas. Filen kan vara skadad eller lösenordsskyddad.`, 'fel') }
     }
     if (added.length) {
       s.addDocs(id, added); setDocId(added[0].id)
       s.log({ area: 'Dokument', action: 'Dokument uppladdade', object: ship ? id : 'Egna dokument', link: `/dokument?forsandelse=${id}`, after: `${added.length} dokument`, docs: added.map((d) => `${DOC[d.type].sv}: ${d.fileName}`) })
-      if (blank) { const b = added.find((d) => !Object.keys(d.fields).length)!; setDocId(b.id); setEdit(b.id); s.toast(`${blank} dokument saknar läsbar text. Fyll i uppgifterna för hand.`, 'info') } else s.toast(`${added.length} dokument är inlästa. Kontrollera uppgifterna innan du granskar.`)
+      if (blank) { const b = added.find((d) => !Object.keys(d.fields).length)!; setDocId(b.id); setEdit(b.id); s.toast(`${blank} dokument saknar läsbar text. Fyll i uppgifterna för hand.`, 'info') } else {
+        const rows = added.reduce((a, d) => a + (d.lines?.length ?? 0), 0), unsure = added.filter((d) => d.reading?.issues.length).length
+        s.toast(`${added.length} dokument${rows ? ` med ${rows} ${rows === 1 ? 'varurad' : 'varurader'}` : ''} är inlästa. ${unsure ? `${unsure} av dem har uppgifter som inte kunde läsas säkert.` : 'Kontrollera uppgifterna innan du granskar.'}`, unsure ? 'info' : undefined)
+      }
     }
     setBusy(false)
   }
@@ -193,7 +197,7 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
     <Card pad={false} className="animate-rise">
       <div className="border-b border-line px-5 py-3"><button type="button" onClick={onBack} className="mb-2 inline-flex items-center gap-1 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft size={14} aria-hidden />Alla avvikelser</button><h2 className="text-base leading-6 font-semibold">{f.title}</h2><div className="mt-1.5 flex gap-1.5"><Badge tone={f.severity === 'Kritiskt fel' ? 'err' : 'warn'} icon={f.severity === 'Kritiskt fel' ? CircleAlert : TriangleAlert}>{f.severity}</Badge>{f.state !== 'Öppen' && <Badge tone={f.state === 'Åtgärdad' ? 'ok' : 'info'}>{f.state}</Badge>}</div></div>
       <div className="space-y-4 px-5 py-4">
-        <p>{f.what}</p>
+        {f.points ? <ul className="list-disc space-y-1 pl-4">{f.points.map((x) => <li key={x}>{x}</li>)}</ul> : <p>{f.what}</p>}
         {f.refs.length > 0 && <div><h3 className="mb-1.5 text-[13px] font-medium">Uppgifter i dokumenten</h3><ul className="overflow-hidden rounded-lg border border-line">{f.refs.map((x, i) => <li key={i} className="border-t border-line-2 first:border-0"><button type="button" onClick={() => docs.some((d) => d.id === x.docId) && onShow(x.docId)} className={cls('w-full px-3 py-2 text-left transition-colors', x.deviates ? 'bg-err-bg hover:bg-err-bg/70' : 'hover:bg-canvas')}><span className="flex justify-between gap-3"><span className="font-medium">{DOC[x.type].sv}</span><span className={cls('tnum text-right', x.deviates && 'font-semibold text-err')}>{x.value || 'Saknas'}</span></span><span className="block text-xs text-ink-3">{FIELD[x.field].sv} · {x.location}{x.deviates ? ' · avviker' : ''}</span></button></li>)}{f.registry && <li className="border-t border-line-2 px-3 py-2"><span className="flex justify-between gap-3"><span className="font-medium">Produktregistret</span><span className="tnum text-right">{f.registry}</span></span></li>}</ul></div>}
         <div><h3 className="text-[13px] font-medium">Varför behöver det kontrolleras?</h3><p className="text-ink-2">{f.consequence}</p></div><div><h3 className="text-[13px] font-medium">Rekommenderad åtgärd</h3><p className="text-ink-2">{f.recommendation}</p></div>
       </div>
@@ -287,17 +291,34 @@ function DraftModal({ f, docs, onClose, onSave }: { f: Finding; docs: DocRecord[
 }
 function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
   const s = useStore()
-  const [type, setType] = useState(d.type), [f, setF] = useState(d.fields)
+  const [type, setType] = useState(d.type), [f, setF] = useState(d.fields), [rows, setRows] = useState<DocLine[]>(d.lines ?? [])
+  const cols = LINE_FIELDS[type], withRows = !!cols && rows.length > 0
+  // Med varurader räknas dessa uppgifter ur raderna och behöver inte skrivas två gånger
+  const derived = new Set<FieldKey>(withRows ? (['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const).filter((k) => cols.includes(k)) : [])
+  const setCell = (i: number, k: keyof DocLine, v: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   const save = () => {
     if (!s.guard('dokument')) return
-    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => f[k]?.trim()).map((k) => [k, f[k]!.trim()]))
-    s.updateDocFields(d.shipmentId, d.id, keep, type); s.setReview({ phase: 'idle', selected: null, checks: [] })
-    s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
+    const lines = withRows ? rows.filter((r) => cols.some((k) => r[k].trim())).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.trim()])) as unknown as DocLine) : []
+    // Ett tal som skrivs in här har ett ensamt komma eller en ensam punkt som decimaltecken
+    lines.forEach((l) => { for (const k of ['quantity', 'unitPrice', 'netWeight', 'amount'] as const) { const n = formNumber(l[k]); if (n !== null && n !== parseNumber(l[k]) && !d.lines?.some((o) => o[k] === l[k])) l[k] = `${plain(n)} ${l[k].match(/[a-zåäö]+$/i)?.[0] ?? ''}`.trim() } })
+    // Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt
+    const open = (d.reading?.issues ?? []).filter((x) => { const v = x.match(/(?:: |vikten )([\d.,\s]+)[^:]* kan läsas både/)?.[1].trim(); return !!v && lines.some((l) => [l.quantity, l.unitPrice, l.netWeight, l.amount].some((c) => c.startsWith(v))) })
+    const sums = lines.length ? totalsOf(lines, f.currency ?? '') : null, all = { ...f }
+    // Summor som räknades ur raderna räknas om. Summor som står i dokumentet behålls.
+    if (sums) for (const k of d.reading?.derived ?? []) if (all[k] === d.fields[k]) delete all[k]
+    if (sums) { for (const k of derived) all[k] = sums[k as 'article'] || f[k]; for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) if (!all[k]?.trim() && lines.some((x) => x[l])) all[k] = sums[k] }
+    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => all[k]?.trim()).map((k) => [k, all[k]!.trim()]))
+    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open); s.setReview({ phase: 'idle', selected: null, checks: [] })
+    s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter${lines.length ? `, ${lines.length} varurader` : ''}`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
   }
   return (
     <Modal open wide onClose={onClose} title="Kontrollera utlästa uppgifter" sub={d.fileName} footer={<><Button onClick={onClose}>Avbryt</Button><Button variant="primary" onClick={save}>Spara uppgifter</Button></>}>
       <Notice className="mb-4">{Object.keys(d.fields).length ? 'Textutläsningen kan ta fel. Jämför med dokumentet och rätta vid behov.' : 'Dokumentet saknar läsbar text, till exempel för att det är en bild eller inskannat. Demon har ingen texttolkning av bilder, så uppgifterna behöver fyllas i för hand.'}</Notice>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="Dokumenttyp" className="sm:col-span-2">{(id) => <Select id={id} value={type} onChange={(e) => setType(e.target.value as DocType)}>{DOC_TYPES.map((t) => <option key={t} value={t}>{DOC[t].sv}</option>)}</Select>}</Field>{DOC_FIELDS[type].map((k) => <Field key={k} label={FIELD[k].sv}>{(id) => <Input id={id} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>)}</div>
+      <div className="grid gap-4 sm:grid-cols-2"><Field label="Dokumenttyp" className="sm:col-span-2">{(id) => <Select id={id} value={type} onChange={(e) => setType(e.target.value as DocType)}>{DOC_TYPES.map((t) => <option key={t} value={t}>{DOC[t].sv}</option>)}</Select>}</Field>{DOC_FIELDS[type].filter((k) => !derived.has(k)).map((k) => <Field key={k} label={FIELD[k].sv}>{(id) => <Input id={id} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</Field>)}</div>
+      {cols && <section className="mt-6" data-testid="radredigering"><h3 className="font-semibold">Varurader</h3><p className="text-[13px] text-ink-3">En rad per produkt, som i dokumentet. Skriv tal utan tusentalsavgränsare, till exempel 1250 eller 1,25.</p>
+        {d.reading && d.reading.issues.length > 0 && <Notice tone="warn" className="mt-3" title="Kontrollera särskilt"><ul className="list-disc space-y-0.5 pl-4">{d.reading.issues.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
+        {rows.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="text-xs text-ink-3">{cols.map((k) => <th key={k} className="pr-2 pb-1 font-medium">{k === 'amount' ? 'Belopp' : k === 'quantity' ? 'Antal' : FIELD[k].sv}</th>)}<th><span className="sr-only">Ta bort</span></th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{cols.map((k) => <td key={k} className={cls('pr-2 pb-2', k === 'description' ? 'min-w-52' : 'min-w-28')}><Input aria-label={`${k === 'amount' ? 'Belopp' : FIELD[k].sv}, rad ${i + 1}`} value={r[k]} onChange={(e) => setCell(i, k, e.target.value)} /></td>)}<td className="pb-2"><IconButton label={`Ta bort rad ${i + 1}`} icon={Trash2} onClick={() => setRows(rows.filter((_, n) => n !== i))} /></td></tr>)}</tbody></table></div>}
+        <Button size="sm" className="mt-2" icon={Plus} onClick={() => setRows([...rows, { ...emptyLine(), amount: '' }])}>Lägg till varurad</Button></section>}
     </Modal>
   )
 }
@@ -308,8 +329,21 @@ function Viewer({ d, active, findings, selected, onEdit }: { d: DocRecord; activ
   const focus = selected?.refs.find((x) => x.docId === d.id)?.field ?? null
   return (
     <Card pad={false} title={DOC[d.type].sv} sub={`Version ${d.version}, ${d.state.toLowerCase()}${active ? '' : d.state === 'Utkast' ? ', räknas inte förrän det är godkänt' : ', ersatt av en senare version'} · ${d.createdBy}, ${dateTime(d.createdAt)}`} action={<div className="flex gap-1">{d.source === 'Uppladdad' && <Button size="sm" icon={PencilLine} onClick={onEdit}>Kontrollera uppgifter</Button>}<Menu width="w-56" trigger={({ toggle, open }) => <IconButton label="Ladda ner dokumentet" icon={Download} aria-expanded={open} onClick={toggle} />}>{(c) => <>{d.fileKey && <MenuItem icon={FileText} onClick={() => { c(); void idbGet<File>(`file:${d.fileKey}`).then((b) => b ? download(d.fileName ?? 'dokument', b) : st().toast('Filen finns inte kvar i webbläsaren.', 'fel')) }}>Originalfilen</MenuItem>}<MenuItem icon={Download} onClick={() => { c(); void documentPdf(d).then((b) => download(`${DOC[d.type].short.toLowerCase()}-${d.fields.docNo ?? 'dokument'}-v${d.version}.pdf`, b)) }}>{d.fileKey ? 'Uppgifterna som PDF' : 'Dokumentet som PDF'}</MenuItem></>}</Menu></div>}>
-      <div className="max-h-[820px] overflow-auto border-t border-line bg-desk p-4 scroll-thin sm:p-6">{d.fileKey ? <FileView d={d} flags={flags} focus={focus} /> : <Paper d={d} flags={flags} focus={focus} />}</div>
+      <div className="max-h-[820px] overflow-auto border-t border-line bg-desk p-4 scroll-thin sm:p-6">{d.source === 'Uppladdad' && LINE_FIELDS[d.type] && (d.lines || d.reading) && <ReadRows d={d} onEdit={onEdit} />}{d.fileKey ? <FileView d={d} flags={flags} focus={focus} /> : <Paper d={d} flags={flags} focus={focus} />}</div>
     </Card>
+  )
+}
+/** Varuraderna som lästes ur filen, med det som inte kunde läsas säkert. Visas ovanför filen så att de går att jämföra. */
+function ReadRows({ d, onEdit }: { d: DocRecord; onEdit: () => void }) {
+  const lines = d.lines ?? [], issues = d.reading?.issues ?? [], cols = LINE_FIELDS[d.type]!.filter((k) => lines.some((l) => l[k]))
+  const right = (k: keyof DocLine) => k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount'
+  return (
+    <section data-testid="utlasta-rader" className="mx-auto mb-4 max-w-[680px] rounded-lg border border-line bg-surface">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5"><h3 className="font-semibold">Varurader i filen</h3><Badge tone={issues.length ? 'warn' : 'ok'}>{!lines.length ? 'Inga lästa' : `${lines.length} ${lines.length === 1 ? 'rad' : 'rader'}`}</Badge>{d.reading?.confirmed && <span className="text-[13px] text-ink-3">Kontrollerade för hand</span>}<Button size="sm" variant="ghost" className="ml-auto" icon={PencilLine} onClick={onEdit}>{lines.length ? 'Rätta raderna' : 'Fyll i raderna'}</Button></div>
+      {issues.length > 0 && <div className="border-t border-line bg-warn-bg px-4 py-2.5 text-[13px]"><p className="font-medium text-warn">Kontrollera mot dokumentet</p><ul className="mt-1 list-disc space-y-0.5 pl-4">{issues.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+      {lines.length > 0 && <div className="max-h-72 overflow-auto border-t border-line scroll-thin"><table className="w-full border-collapse text-left text-[12.5px]"><thead><tr className="border-b border-line text-xs text-ink-3"><th className="py-1.5 pr-3 pl-4 font-medium">#</th>{cols.map((k) => <th key={k} className={cls('py-1.5 pr-4 font-medium whitespace-nowrap', right(k) && 'text-right')}>{k === 'amount' ? 'Belopp' : k === 'quantity' ? 'Antal' : FIELD[k].sv}</th>)}</tr></thead><tbody>{lines.map((l, i) => <tr key={i} className="border-b border-line-2 align-top last:border-0"><td className="py-1.5 pr-3 pl-4 text-ink-3">{i + 1}</td>{cols.map((k) => <td key={k} className={cls('py-1.5 pr-4', k === 'description' ? 'min-w-40' : 'whitespace-nowrap', right(k) && 'tnum text-right')}>{l[k] || <span className="text-ink-3">Saknas</span>}</td>)}</tr>)}</tbody></table></div>}
+      {!!d.reading?.extra && <p className="border-t border-line px-4 py-2 text-[13px] text-ink-2">Poster som inte är varor, till exempel frakt, rabatt eller moms: <span className="tnum">{d.reading.extra.toLocaleString('sv-SE')} {d.fields.currency}</span></p>}
+    </section>
   )
 }
 const mark = (t?: 'err' | 'warn') => (t === 'err' ? 'bg-err-bg shadow-[0_0_0_4px_var(--color-err-bg)] text-err font-semibold' : t === 'warn' ? 'bg-warn-bg shadow-[0_0_0_4px_var(--color-warn-bg)] text-warn font-semibold' : '')

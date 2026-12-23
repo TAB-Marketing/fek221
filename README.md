@@ -71,6 +71,19 @@ Handelsfaktura och packlista skapas som dokument. Konossement, CMR-fraktsedel oc
 så för dem skapas bara ett underlag som är märkt DRAFT. Granskningen finns kvar för dokument som kommer utifrån.
 Logiken ligger i `docsFromFacts` och `factsFor` i `src/engine/documents.ts`.
 
+## Varurader ur uppladdade PDF:er
+
+En PDF innehåller inga tabeller, bara text med lägen. `src/lib/tableRows.ts` hittar rubrikraden på dess ord (svenska och
+engelska), lär sig kolumnernas läge av raderna och samlar flerradiga celler till en rad per vara. Raderna går sedan till
+samma granskning som övriga dokument.
+
+Det som inte går att läsa säkert gissas inte. Det blir en varning i granskningen, till exempel när antalet saknas, när 1.250 kan
+betyda två saker, när vikten står i pund, när filen innehåller två dokument eller när dokumentet saknar en summa att stämma av mot.
+Användaren kan rätta raderna i en tabell, och rättningen loggas.
+
+Klarar inte: skannade dokument, tabeller utan rubriker och rubriker på andra språk än svenska och engelska. Då kommer en varning.
+Testfilerna i `tests/pdf/` är påhittade och skapas med `scripts/testdokument/skapa.py`.
+
 ## Genomgående rättning
 
 När dokumenten anger olika värden för samma uppgift visar **Gör lika i alla dokument** de värden som förekommer och var de står.
@@ -98,7 +111,7 @@ Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är S
 | Del | I demon |
 |---|---|
 | Dokumentjämförelsen | Riktig logik. Samma motor granskar exempeldokumenten och egna PDF:er, och avvikelserna är inte förbestämda. |
-| Läsning av egna PDF:er | Riktig, med PDF.js. Kräver att PDF:en har text. Skannade bilder tolkas inte, utan uppgifterna fylls i för hand. |
+| Läsning av egna PDF:er | Riktig, med PDF.js. Läser både huvuduppgifter och varurader. Kräver att PDF:en har text. Skannade bilder tolkas inte, utan uppgifterna fylls i för hand. Provad på påhittade dokument, ännu inte på riktiga kunddokument. |
 | Klassificeringen | Regelträd för ett begränsat antal produkttyper. Svaren på följdfrågorna styr koden. |
 | Förklaringen till en varukod | Härleds ur underlaget och regelträdet. Visar varifrån varje egenskap kommer, vägen genom tulltaxan, bortvalda alternativ och det som saknas. Lydelserna är förkortade. |
 | Bildigenkänning | Bara exempelbilderna känns igen. För egna bilder väljer användaren produkttyp. |
