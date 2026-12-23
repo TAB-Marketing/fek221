@@ -184,13 +184,13 @@ describe('eftervärden i granskningsresultatet', () => {
 describe('skapa dokument ur samma uppgifter', () => {
   const eng = () => import('@/engine/documents')
   const run = async (id: string) => {
-    const e = await eng(), ship = s().shipment(id)!, products = s().linesOf(ship), types = e.creatable(ship)
+    const e = await eng(), ship = s().shipment(id)!, products = s().linesOf(ship), types = e.requiredDocs(ship).filter((t) => t !== 'spec')
     const facts = e.factsFor([], ship, products), problems = e.factProblems(facts, types)
     const docs = e.docsFromFacts(ship.id, facts, types, [], '2026-12-22T10:00:00', 'Test')
     const expected = ship.lines.map((l, i) => ({ sku: products[i].sku, qty: l.qty }))
     const res = e.reviewDocuments({ docs: e.activeDocs(docs), products, required: types, expectedNet: e.weightOf(ship, products), expected })
     // Underlagen räknas inte som utfärdade dokument: de ger en varning om saknat dokument och inget annat.
-    const drafts = types.filter((t) => t in e.DRAFT_ONLY), other = res.findings.filter((f) => !(f.code === 'SAKNAT_DOKUMENT' && drafts.includes(f.missing!)))
+    const drafts = types.filter((t) => t in e.DRAFT_ONLY), other = res.findings.filter((f) => !(f.code === 'SAKNAT_DOKUMENT' && (drafts as string[]).includes(f.missing!)))
     return { e, ship, products, types, facts, problems, docs, expected, res, drafts, other }
   }
   it('ger exempelförsändelsen dokument utan avvikelser', async () => {
@@ -264,8 +264,9 @@ describe('skapa dokument ur samma uppgifter', () => {
     const later = e.docsFromFacts(r.ship.id, r.facts, ['bl'], [...r.docs, issued], '2026-12-22T12:00:00', 'Test')
     for (const set of [[...r.docs, issued], [issued, ...r.docs], [...r.docs, issued, ...later]]) expect(e.activeDocs(set).find((d) => d.type === 'bl')!.id).toBe('bl-utfardat')
     expect(e.missingDocs(['bl'], e.activeDocs([...r.docs, issued]))).toEqual([])
-    expect(e.creatable(r.ship, [...r.docs, issued])).not.toContain('bl')
-    expect(e.creatable(r.ship, r.docs)).toContain('bl')
+    // Dokument som någon annan utfärdar erbjuds aldrig att skapas. De begärs.
+    expect(e.creatable(r.ship)).toEqual(['invoice', 'packing'])
+    expect(e.creatable()).toEqual(['invoice', 'packing'])
     // Ett underlag som laddas upp igen är fortfarande ett underlag.
     const { isDraftInstruction } = await import('@/lib/extract')
     expect(isDraftInstruction('SHIPPING INSTRUCTION (DRAFT)\nFictitious document')).toBe(true)
@@ -349,6 +350,23 @@ describe('skapa dokument ur samma uppgifter', () => {
     const merged = docs.map((d) => ({ ...d, lines: [{ ...d.lines![0], article: 'A-1 A-10' }] }))
     expect(e.reviewDocuments({ docs: merged, products, required: [], expectedNet: net, expected }).findings.some((f) => f.code === 'RADER')).toBe(true)
   })
+  it('begäran går till leverantören vid import och till utfärdaren vid export, med samma uppgifter som dokumenten', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    expect(r.ship.direction).toBe('Import')
+    const bl = e.requestFor('bl', r.facts, r.ship, 'INV-1'), coo = e.requestFor('coo', r.facts, r.ship)
+    expect(bl.to).toBe('Leverantören')
+    expect(coo.to).toBe('Leverantören')
+    expect(bl.subject).toContain(r.ship.id)
+    for (const l of r.facts.lines) expect(bl.body).toContain(l.article)
+    expect(bl.body).toContain('Commercial invoice: INV-1')
+    expect(bl.body).toContain(`Gross weight: ${r.facts.fields.grossWeight}`)
+    expect(coo.body).not.toContain('Port of loading')
+    const out = { ...r.ship, direction: 'Export' as const }
+    expect(e.requestFor('bl', r.facts, out).to).toBe('Rederiet eller speditören')
+    expect(e.requestFor('cmr', r.facts, out).to).toBe('Transportören')
+    expect(e.requestFor('coo', r.facts, out).to).toBe('Handelskammaren')
+    expect(e.requestable('bl') && e.requestable('coo') && !e.requestable('invoice')).toBe(true)
+  })
   it('en ändrad uppgift ger ny version av alla dokument med samma värde', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     const facts = e.factsFor(r.docs, r.ship, r.products)
@@ -365,9 +383,10 @@ describe('skapa dokument ur samma uppgifter', () => {
     const e = await eng(), line = { article: 'A-1', description: 'Steel bracket, painted', hsCode: '7326 90', origin: 'China', quantity: '10', unitPrice: '2', netWeight: '5' }
     const fields = { seller: 'S', buyer: 'B', incoterm: 'FOB', currency: 'USD', packages: '1', grossWeight: '6', portLoad: 'X', portDischarge: 'Y', container: 'C' }
     await s().createDocs('EGEN', { fields, lines: [line] }, ['invoice', 'packing', 'bl'])
+    // Konossementet går inte att skapa: det begärs av den som utfärdar det.
     await s().createDocs('EGEN', { fields, lines: [{ ...line, description: 'Steel bracket, galvanised' }] }, ['invoice'])
     const act = e.activeDocs(s().docsOf('EGEN'))
-    expect(act.map((d) => [d.type, d.version, d.fields.description])).toEqual([['invoice', 2, 'Steel bracket, galvanised'], ['packing', 2, 'Steel bracket, galvanised'], ['bl', 2, 'Steel bracket, galvanised']])
+    expect(act.map((d) => [d.type, d.version, d.fields.description])).toEqual([['invoice', 2, 'Steel bracket, galvanised'], ['packing', 2, 'Steel bracket, galvanised']])
     expect(e.factsFor(s().docsOf('EGEN')).lines[0].description).toBe('Steel bracket, galvanised')
   }, 20000)
 })
