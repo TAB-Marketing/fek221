@@ -68,7 +68,10 @@ Formuläret stoppar sammanslagna rader, dubbletter, saknade uppgifter och orimli
 rad för rad mot försändelsen och produktregistret (`RADER` i `reviewDocuments`), även för dokument som kommer utifrån.
 
 Handelsfaktura och packlista skapas som dokument. Konossement, CMR-fraktsedel och ursprungsintyg utfärdas av andra,
-så för dem skapas bara ett underlag som är märkt DRAFT. Granskningen finns kvar för dokument som kommer utifrån.
+så de går inte att skapa. Raden för det saknade dokumentet har i stället knappen "Begär dokumentet", som ger ett
+färdigt meddelande med samma uppgifter som fakturan och packlistan. Vid import går det till leverantören, vid export
+till rederiet, transportören eller handelskammaren (`requestFor`). ClearPort skickar inget själv: texten kopieras
+eller öppnas i användarens e-post. Granskningen finns kvar för dokument som kommer utifrån.
 Logiken ligger i `docsFromFacts` och `factsFor` i `src/engine/documents.ts`.
 
 ## Genomgående rättning

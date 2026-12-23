@@ -509,7 +509,8 @@ export const docTitle = (d: Pick<DocRecord, 'type' | 'source' | 'draftOnly'>) =>
 /** Dokument som går att skapa för en försändelse. Utan försändelse erbjuds de vanligaste. */
 export const creatable = (s?: Shipment, docs: DocRecord[] = []): DocType[] => {
   const issued = new Set(activeDocs(docs).filter((d) => d.type in DRAFT_ONLY && !isInstruction(d)).map((d) => d.type))
-  return (s ? requiredDocs(s).filter((t) => t !== 'spec') : (['invoice', 'packing', 'bl'] as DocType[])).filter((t) => !issued.has(t))
+  // Dokument som någon annan utfärdar skapas inte här. De begärs med requestFor.
+  return (s ? requiredDocs(s).filter((t) => t !== 'spec') : (['invoice', 'packing'] as DocType[])).filter((t) => !issued.has(t) && !(t in DRAFT_ONLY))
 }
 /** Gällande dokument som skapats i ClearPort. De uppdateras alltid tillsammans. */
 export const createdDocs = (docs: DocRecord[]) => activeDocs(docs).filter((d) => d.source === 'Skapad')
@@ -608,4 +609,59 @@ export function docsFromFacts(sid: string, facts: Facts, types: DocType[], exist
       fields: Object.fromEntries(DOC_FIELDS[type].map((k) => [k, all[k] ?? ''])), ...(cols ? { lines: lines.map((l) => ({ ...l })) } : { facts: lines.map((l) => ({ ...l })) }),
     }
   })
+}
+
+/** Ett färdigt meddelande till den som utfärdar dokumentet. ClearPort skickar inget själv. */
+export interface DocRequest { to: string; how: string; subject: string; body: string }
+/** Dokument som utfärdas av någon annan och därför begärs i stället för att skapas. */
+export const requestable = (t: DocType) => t in DRAFT_ONLY
+/** Dokumenten som går att begära när ingen försändelse är vald, i den ordning de visas. */
+export const REQUESTABLE: DocType[] = ['bl', 'cmr', 'coo']
+/**
+ * Uppgifterna en begäran ska bära: det som står i den gällande fakturan och packlistan, även när de kommer utifrån.
+ * Försändelsen och registret fyller bara i det som dokumenten saknar. Skiljer sig dokumenten åt gäller fakturan.
+ */
+export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
+  const out = factsFor(docs, s, products), act = activeDocs(docs)
+  const src = (['packing', 'invoice'] as DocType[]).map((t) => act.find((d) => d.type === t && d.source !== 'Skapad')).filter((d): d is DocRecord => !!d)
+  for (const d of src) for (const k of HEAD) if (d.fields[k]) out.fields[k] = d.fields[k]
+  // Det uppladdade dokumentet avgör där det har en uppgift. Det som dokumentet saknar behålls från den rad som redan är känd.
+  const known = out.lines, keep = (v: string | undefined, old: string | undefined) => v?.trim() || old || ''
+  const num = (v: string | undefined, old: string | undefined) => raw(v) || old || ''
+  const rows = src.filter((d) => d.lines?.length), full = rows.at(-1)
+  if (full?.lines) {
+    const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
+    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article), k = known.find((x) => x.article && x.article === l.article); return { article: l.article, description: keep(l.description, k?.description), hsCode: keep(l.hsCode || o?.hsCode, k?.hsCode), origin: keep(l.origin || o?.origin, k?.origin), quantity: num(l.quantity, k?.quantity), unitPrice: num(l.unitPrice || o?.unitPrice, k?.unitPrice), netWeight: num(l.netWeight || o?.netWeight, k?.netWeight) } })
+  }
+  else if (src.length && known.length <= 1) {
+    // Dokument utan radkolumner anger varan i huvudet. Det blir en rad, men bara när det inte finns flera produkter att slå ihop.
+    const v = (k: FieldKey) => src.map((d) => d.fields[k]).filter(Boolean).at(-1), k = known[0]
+    if (v('description') || v('quantity') || k) out.lines = [{ article: keep(v('article'), k?.article), description: keep(v('description'), k?.description), hsCode: keep(v('hsCode'), k?.hsCode), origin: keep(v('origin'), k?.origin), quantity: num(v('quantity'), k?.quantity), unitPrice: num(v('unitPrice'), k?.unitPrice), netWeight: num(v('netWeight'), k?.netWeight) }]
+  }
+  return out
+}
+/**
+ * Vem som ska få begäran beror på riktningen. Vid import är det leverantören som lämnar lastinstruktionen
+ * och ansöker om ursprungsintyget, så begäran går dit. Vid export går den till transportören eller handelskammaren.
+ */
+export function requestFor(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
+  const r = requestText(type, facts, s, invoiceNo)
+  // Utan försändelse är riktningen okänd. Då pekas ingen mottagare ut, och texten säger vem det brukar vara.
+  return s ? r : { ...r, to: 'Den som utfärdar dokumentet', how: `Ingen försändelse är vald, så ClearPort vet inte om det gäller import eller export. Vid import går begäran till leverantören. Vid export går den till ${type === 'coo' ? 'handelskammaren' : type === 'bl' ? 'rederiet eller speditören' : 'transportören'}. Anpassa texten efter mottagaren.` }
+}
+function requestText(type: DocType, facts: Facts, s?: Shipment, invoiceNo?: string): DocRequest {
+  const f = facts.fields, imp = s?.direction === 'Import', ref = s?.id ?? 'our shipment'
+  const goods = docLines(facts).map((l, i) => `${i + 1}. ${[l.article, l.description, l.hsCode && `HS ${l.hsCode}`, l.origin && `origin ${l.origin}`, l.quantity, l.netWeight && `net ${l.netWeight}`].filter(Boolean).join(', ')}`)
+  const row = (label: string, v?: string) => (v?.trim() ? [`${label}: ${v.trim()}`] : [])
+  const parties = [...row('Shipper', f.seller), ...row('Consignee', f.buyer)]
+  const transport = [...row('Port of loading', f.portLoad), ...row('Port of discharge', f.portDischarge), ...row('Container', f.container), ...row('Number of packages', f.packages), ...row('Gross weight', f.grossWeight), ...row('Terms of delivery', f.incoterm)]
+  const details = [...parties, ...(type === 'coo' ? [] : transport), ...row('Commercial invoice', invoiceNo), '', 'Goods:', ...goods]
+  const check = 'Please make sure the document shows exactly these details, so that it agrees with the commercial invoice and the packing list.'
+  if (type === 'coo') {
+    if (imp) return { to: 'Leverantören', how: 'Vid import ansöker leverantören om ursprungsintyget i sitt land. Du ber om det och kontrollerar det när det kommer.', subject: `Certificate of origin for ${ref}`, body: ['Hello,', '', `Please apply for a certificate of origin for ${ref} and send us a copy as soon as it is issued.`, check, '', ...details, '', 'Kind regards'].join('\n') }
+    return { to: 'Handelskammaren', how: 'Ansökan görs normalt i handelskammarens digitala tjänst, med fakturan som bilaga. Texten nedan innehåller uppgifterna som brukar behövas.', subject: `Ansökan om ursprungsintyg, ${ref}`, body: ['Hej,', '', `Vi ansöker om ursprungsintyg för ${s?.id ?? 'vår försändelse'}. Handelsfakturan bifogas.`, '', ...details, '', 'Vänliga hälsningar'].join('\n') }
+  }
+  const doc = type === 'bl' ? 'bill of lading' : 'CMR consignment note'
+  if (imp) return { to: 'Leverantören', how: `Vid import lämnar leverantören eller dennes speditör instruktionen till transportören. Be om ett utkast och kontrollera det innan ${DOC[type].def} utfärdas.`, subject: `Draft ${doc} for ${ref}`, body: ['Hello,', '', `Please send us the draft ${doc} for ${ref} before it is issued, so that we can check it.`, check, '', ...details, '', 'Kind regards'].join('\n') }
+  return { to: type === 'bl' ? 'Rederiet eller speditören' : 'Transportören', how: type === 'bl' ? 'Lastinstruktionen lämnas oftast i rederiets portal eller via speditören, före deras stopptid. Texten nedan innehåller uppgifterna.' : 'Fraktsedeln upprättas vid lastning. Skicka uppgifterna i förväg så att den stämmer.', subject: `${type === 'bl' ? 'Shipping instruction' : 'Transport instruction'} for ${ref}`, body: ['Hello,', '', `Please issue the ${doc} for ${ref} according to the details below and send us a draft to check.`, check, '', ...details, '', 'Kind regards'].join('\n') }
 }
