@@ -192,6 +192,12 @@ describe('varurader ur uppladdade PDF:er', () => {
     for (const x of ['VAT', 'VAT not included', 'Freight incl. insurance']) expect(run(x, '120.00'), x).toEqual([20, '120.00'])
     expect(run('VAT', '120.00', 'Total VAT included')).toEqual([20, '120.00'])
   })
+  it('varnar för en avgift som kan läsas på två sätt', () => {
+    const run = (freight: string, ...foot: string[]) => place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10', '100'], [1, 'Freight', '', '', '', freight], [1, ...foot]]).issues
+    expect(run('1.250', 'Total quantity', '', '10', '', '').join()).toContain('Freight: 1.250 kan läsas både')
+    expect(run('1.250', 'Total', '', '', '', '1350')).toEqual([])
+    expect(run('1250', 'Total quantity', '', '10', '', '')).toEqual([])
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)

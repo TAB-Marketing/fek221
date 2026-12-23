@@ -502,6 +502,9 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     else if (end!.sub || !/\b(?:vat|moms)\b/i.test(c.text)) issue(`${c.text} (${c.amount}) står efter summan ${end!.v.amount} och är inte medräknad. Kontrollera totalbeloppet.`)
   }
   res.extra = Math.round(res.extra * 100) / 100
+  // En tydlig slutsumma som går ihop visar hur avgiften ska läsas. Annars är den lika osäker som ett tvetydigt tal i en rad.
+  const goods = res.lines.reduce((s, l) => s + (parseNumber(l.amount) ?? 0), 0), clear = end && !hazy(end.v.amount) && near(goods + res.extra, read(end.v.amount) ?? NaN)
+  if (!clear) for (const c of counted) if (hazy(c.amount)) issue(`${c.text}: ${c.amount} kan läsas både som decimaltal och som tusental.`)
   for (const k of ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight', 'amount'] as const) {
     const p = raws.find((r) => r.box[k])?.page, cs = raws.filter((r) => r.page === p).flatMap((r) => r.box[k] ?? [])
     if (p && cs.length) { const x = Math.min(...cs.map((c) => c.x)), y = Math.min(...cs.map((c) => c.y)); res.boxes[k] = { page: p, x, y, w: Math.max(...cs.map((c) => c.r)) - x, h: Math.max(...cs.map((c) => c.y + c.h)) - y } }
