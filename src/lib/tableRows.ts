@@ -285,7 +285,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const res: TableResult = { lines: [], issues: [], stated: {}, extra: 0, boxes: {}, used: new Set() }
   const rows = toRows(items), entries: Entry[] = [], issue = (s: string) => { if (!res.issues.includes(s)) res.issues.push(s) }
   const take = (r: Row) => r.cells.forEach((c) => c.items.forEach((i) => res.used.add(i.from ?? i)))
-  const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string }[] = []
+  const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string; /** Antal summor som stod före posten. */ after: number }[] = []
   let cols: Column[] | null = null, first: Column[] | null = null, closed = false, prev: Row | null = null, page = 0, sawTable = false
   const title = titleOf?.(rows.filter((r) => r.page === rows[0]?.page).slice(0, 6).map((r) => r.cells.map((c) => c.text).join(' ')).join('\n')) ?? null
 
@@ -316,7 +316,13 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     if (CARRIED.test(text)) { take(r); prev = r; continue }
     // Etiketten och talet kan stå i samma cell, till exempel "Total: 500 PCS"
     const label = r.cells.find((c) => !isNum(c.text))?.text ?? ''
-    const totalRow = r.cells.some((c) => TOTAL.test(c.text)), cells = !totalRow ? r.cells.flatMap((c) => splitCell(c, cols!)) : r.cells.flatMap((c) => TOTAL.test(c.text) ? [c] : splitCell(c, cols!)).flatMap((c) => {
+    // "Total station" med eget artikelnummer är en vara, inte en summering
+    const asGoods = () => {
+      const cs = r.cells.flatMap((c) => splitCell(c, cols!)), to = place(cs, cols!), of = (k: Kind) => cs.find((_, n) => cols![to[n]].kind === k)?.text ?? ''
+      const no = of('article') || of('weak')
+      return /\d/.test(no) && TOTAL.test(of('description')) && (/[a-z]/i.test(no) || isNum(of('quantity')))
+    }
+    const totalRow = r.cells.some((c) => TOTAL.test(c.text)) && !asGoods(), cells = !totalRow ? r.cells.flatMap((c) => splitCell(c, cols!)) : r.cells.flatMap((c) => TOTAL.test(c.text) ? [c] : splitCell(c, cols!)).flatMap((c) => {
       const m = TOTAL.test(c.text) ? c.text.match(/^(\D*?)((?:(?:USD|EUR|SEK|GBP|CNY|[$€£¥])\s*)?\d.*)$/i) : null
       if (!m) return TOTAL.test(c.text) ? [] : [c]
       return [{ ...c, text: m[2], x: c.x + ((c.r - c.x) * m[1].length) / c.text.length }]
@@ -342,7 +348,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     const fee = CHARGE.test(text) && (!id || (CHARGE.test(id) && !/[a-z]-?\d/i.test(id))) && (!q || readNumber(q) === 1) && cols.some((c) => c.kind === 'amount')
     if (fee && entries.some((e) => e.anchor) && (money && isNum(money) || cells.some((c) => isNum(c.text)) || tailOf(text))) {
       const amount = v.amount && isNum(v.amount) ? v.amount : cells.filter((c) => isNum(c.text)).at(-1)?.text ?? tailOf(text)!
-      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount }); take(r); entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
+      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount, after: totals.length }); take(r); entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
     }
     if (!closed && (END.test(text) || (prev && entries.some((e) => e.anchor) && r.base - prev.base > Math.max(r.h * 5, 0.06)))) closed = true
     const needsAmount = cols.some((c) => c.kind === 'amount')
@@ -429,10 +435,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   for (const [k, sv] of [['hsCode', 'varukod'], ['origin', 'ursprungsland']] as const) { const miss = res.lines.flatMap((l, n) => (l[k] ? [] : [n + 1])); if (miss.length && miss.length < res.lines.length) issue(`Rad ${miss.join(', ')} saknar ${sv}, som de andra raderna har.`) }
 
   // Avstämning: stämmer ingen summa i dokumentet mot raderna går det inte att utesluta att en rad har missats
-  const sum = (k: 'quantity' | 'netWeight' | 'amount') => res.lines.reduce((s, l) => s + (parseNumber(l[k]) ?? 0), 0)
   const read = (t?: string) => (t ? readNumber(t, dec) : null)
-  for (const c of charges) res.extra += read(c.amount.replace('-', '')) !== null ? (c.amount.includes('-') ? -1 : 1) * read(c.amount.replace('-', ''))! : 0
-  res.extra = Math.round(res.extra * 100) / 100
   const last = totals.filter((t) => !t.sub).length ? totals.filter((t) => !t.sub) : totals
   for (const k of ['quantity', 'netWeight', 'grossWeight', 'packages', 'amount'] as const) {
     // Den sista summan är dokumentets slutsumma. Den gäller även när en tidigare summa stämmer bättre med raderna.
@@ -441,10 +444,15 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     const t = stated.v[k]!, n = read(t)
     if (n !== null) res.stated[k] = (k === 'netWeight' || k === 'grossWeight') && foreign(t, colLabel(k, stated.cols)) ? undefined : keep(t, n)
   }
-  // Betalas moms eller rabatt utanför tabellen räcker det att delsumman stämmer, men avvikelsen ska synas
-  if (res.stated.amount && !near(parseNumber(res.stated.amount)!, sum('amount') + res.extra)) {
-    if (near(parseNumber(res.stated.amount)!, sum('amount'))) res.extra = 0
+  // Frakt, moms och rabatt ingår i slutsumman när de står före den. Det avgörs av läget och aldrig av att räkningen råkar gå ihop.
+  const end = last.filter((t) => t.v.amount && isNum(t.v.amount)).at(-1), until = end ? totals.indexOf(end) : Infinity
+  for (const c of charges) {
+    const n = read(c.amount.replace('-', ''))
+    if (n === null || /^(?:varav|of which|including|inklusive)\b/i.test(c.text)) continue
+    if (c.after <= until) res.extra += c.amount.includes('-') ? -n : n
+    else if (end!.sub || !/\b(?:vat|moms)\b/i.test(c.text)) issue(`${c.text} (${c.amount}) står efter summan ${end!.v.amount} och är inte medräknad. Kontrollera totalbeloppet.`)
   }
+  res.extra = Math.round(res.extra * 100) / 100
   for (const k of ['article', 'description', 'hsCode', 'origin', 'quantity', 'unitPrice', 'netWeight', 'amount'] as const) {
     const p = raws.find((r) => r.box[k])?.page, cs = raws.filter((r) => r.page === p).flatMap((r) => r.box[k] ?? [])
     if (p && cs.length) { const x = Math.min(...cs.map((c) => c.x)), y = Math.min(...cs.map((c) => c.y)); res.boxes[k] = { page: p, x, y, w: Math.max(...cs.map((c) => c.r)) - x, h: Math.max(...cs.map((c) => c.y + c.h)) - y } }
