@@ -210,9 +210,9 @@ const keep = (text: string, n: number, unit = '') => (parseNumber(text) === n ? 
 const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.0051)
 
 type Values = Partial<Record<Kind, string>>
-interface Raw { v: Values; detail: string[]; base: number; page: number; box: Partial<Record<Kind, Cell[]>> }
+interface Raw { v: Values; detail: string[]; /** Rubrikerna som raden lästes under. En senare sida kan ha andra enheter. */ cols: Column[]; base: number; page: number; box: Partial<Record<Kind, Cell[]>> }
 /** En textrad inne i tabellen. `edge` är en summering eller avgift, som aldrig hör till en vara. */
-interface Entry { v: Values; box: Partial<Record<Kind, Cell[]>>; row: Row; anchor: boolean; partial: boolean; edge?: boolean }
+interface Entry { v: Values; box: Partial<Record<Kind, Cell[]>>; row: Row; anchor: boolean; partial: boolean; cols: Column[]; edge?: boolean }
 
 const labelled = (e: Entry) => /[a-zåäö.]\s*:/i.test(e.row.cells.map((c) => c.text).join(' '))
 /**
@@ -266,7 +266,7 @@ function group(entries: Entry[]): { raws: Raw[]; used: Row[]; unsure: string[] }
     give(last, chain)
   }
   const raws = [...parts].map(([e, xs]) => {
-    const raw: Raw = { v: { ...e.v }, detail: [], base: e.row.base, page: e.row.page, box: { ...e.box } }
+    const raw: Raw = { v: { ...e.v }, detail: [], cols: e.cols, base: e.row.base, page: e.row.page, box: { ...e.box } }
     xs.sort((a, b) => a.row.base - b.row.base)
     const cols = new Set<Kind>(xs.flatMap((x) => Object.keys(x.v) as Kind[]))
     for (const x of xs) if (x !== e && labelled(x)) raw.detail.push(x.row.cells.map((c) => c.text).join(' '))
@@ -285,7 +285,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const res: TableResult = { lines: [], issues: [], stated: {}, extra: 0, boxes: {}, used: new Set() }
   const rows = toRows(items), entries: Entry[] = [], issue = (s: string) => { if (!res.issues.includes(s)) res.issues.push(s) }
   const take = (r: Row) => r.cells.forEach((c) => c.items.forEach((i) => res.used.add(i.from ?? i)))
-  const totals: { sub: boolean; v: Partial<Record<Kind, string>> }[] = [], charges: { text: string; amount: string }[] = []
+  const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string }[] = []
   let cols: Column[] | null = null, first: Column[] | null = null, closed = false, prev: Row | null = null, page = 0, sawTable = false
   const title = titleOf?.(rows.filter((r) => r.page === rows[0]?.page).slice(0, 6).map((r) => r.cells.map((c) => c.text).join(' ')).join('\n')) ?? null
 
@@ -333,22 +333,22 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
       // Beloppet står nästan alltid längst till höger, även när rubriken hamnar i en annan kolumn
       const lastCell = cells.at(-1)!
       if (cols.some((c) => c.kind === 'amount') && !v.amount && !/kg|pcs|ctn/i.test(lastCell.text) && at.at(-1)! >= cols.findIndex((c) => c.kind === 'unitPrice')) { v.amount = lastCell.text; if (v.unitPrice === lastCell.text) delete v.unitPrice }
-      totals.push({ sub: /sub|delsumma/i.test(text), v }); take(r)
+      totals.push({ sub: /sub|delsumma/i.test(text), v, cols }); take(r)
       if (!/sub|delsumma/i.test(text)) closed = true
-      entries.push({ v: {}, box: {}, row: r, anchor: false, partial: false, edge: true }); prev = r; continue
+      entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
     }
     const money = v.amount ?? v.unitPrice
     // "Shipping box" i hundra exemplar är en vara, inte en fraktkostnad
     const fee = CHARGE.test(text) && (!id || (CHARGE.test(id) && !/[a-z]-?\d/i.test(id))) && (!q || readNumber(q) === 1) && cols.some((c) => c.kind === 'amount')
     if (fee && entries.some((e) => e.anchor) && (money && isNum(money) || cells.some((c) => isNum(c.text)) || tailOf(text))) {
       const amount = v.amount && isNum(v.amount) ? v.amount : cells.filter((c) => isNum(c.text)).at(-1)?.text ?? tailOf(text)!
-      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount }); take(r); entries.push({ v: {}, box: {}, row: r, anchor: false, partial: false, edge: true }); prev = r; continue
+      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount }); take(r); entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
     }
     if (!closed && (END.test(text) || (prev && entries.some((e) => e.anchor) && r.base - prev.base > Math.max(r.h * 5, 0.06)))) closed = true
     const needsAmount = cols.some((c) => c.kind === 'amount')
     if (closed && !(id && q && (!needsAmount || v.amount && isNum(v.amount)))) continue
     entries.push({
-      v, box, row: r, anchor: !!q && !!(id || v.description || v.amount),
+      v, box, row: r, cols, anchor: !!q && !!(id || v.description || v.amount),
       partial: !q && !!((id && (v.description || v.amount || v.netWeight)) || (v.amount && isNum(v.amount) && v.description)),
     })
     prev = r
@@ -369,7 +369,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   if (!serial) for (const r of raws) { if (isId) r.v.article ??= r.v.weak; else if (isText) r.v.description ??= r.v.weak }
   const dup = (['quantity', 'netWeight', 'unitPrice', 'amount', 'article'] as Kind[]).filter((k) => first!.filter((c) => c.kind === k).length > 1)
   if (dup.length) issue(`Tabellen har flera kolumner för ${dup.map((k) => ({ quantity: 'antal', netWeight: 'nettovikt', unitPrice: 'pris', amount: 'belopp', article: 'artikelnummer' })[k as 'quantity']).join(' och ')}. Kontrollera vilken som gäller.`)
-  const colLabel = (k: Kind) => first!.find((c) => c.kind === k)?.label ?? ''
+  const colLabel = (k: Kind, cols: Column[]) => cols.find((c) => c.kind === k)?.label ?? ''
 
   const all = [...raws.flatMap((r) => (['quantity', 'unitPrice', 'netWeight', 'amount'] as const).map((k) => r.v[k] ?? '')), ...totals.flatMap((t) => (['netWeight', 'grossWeight', 'amount'] as const).map((k) => t.v[k] ?? '')), ...charges.map((c) => c.amount)]
   const dec = decimalOf(all)
@@ -378,7 +378,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const hazy = (t?: string) => !!t && !dec && parseNumber(strip(t)) !== formNumber(strip(t)) && (/\.\d{3}\D*$/.test(t) || /[åäö]|antal|pris|vikt|belopp/i.test(first!.map((c) => c.label).join(' ')))
   // Enheten kan stå i cellen eller bara i rubriken. Allt annat än kilo och styck varnas det för.
   const foreign = (text: string, label: string) => { const u = text.match(/\d\s*([a-z]+)\.?\s*$/i)?.[1]; return u ? !/^(?:kgs?|kilos?|kilograms?)$/i.test(u) : /(?:^|[^a-z])(?:lbs?|pounds?|g|gr|grams?|gram|oz|ounces?|t|tons?|tonnes?|ton|mt)\)?\.?\s*$/i.test(label) }
-  const headUnit = colLabel('quantity').match(/\(([a-zåäö]+)\.?\)|\b(doz(?:ens?)?|dz|dussin|gross|met(?:er|re)s?|mtrs?|lit(?:er|re)s?|rolls?|rullar)\b/i), countedIn = headUnit?.[1] ?? headUnit?.[2] ?? ''
+  const countedIn = (cols: Column[]) => { const m = colLabel('quantity', cols).match(/\(([a-zåäö]+)\.?\)|\b(doz(?:ens?)?|dz|dussin|gross|met(?:er|re)s?|mtrs?|lit(?:er|re)s?|rolls?|rullar)\b/i), u = m?.[1] ?? m?.[2] ?? ''; return /^(?:total|totalt|ordered|shipped|levererat)$/i.test(u) ? '' : u }
 
   const spaced: string[] = []
   raws.forEach((r, n) => {
@@ -403,7 +403,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
       settled = near(q * u, a)
       if (!settled) search: for (const qq of alts(v.quantity)) for (const uu of alts(v.unitPrice)) for (const aa of alts(v.amount)) if (near(qq * uu, aa)) { q = qq; u = uu; a = aa; settled = true; break search }
     }
-    const unit = (v.quantity?.match(/\d\s*([a-zåäö]+\.?)\s*$/i)?.[1] ?? v.unit ?? (/^(?:total|totalt|ordered|shipped|levererat)$/i.test(countedIn) ? '' : countedIn)).trim(), odd = unit && !COUNTED.test(unit)
+    const unit = (v.quantity?.match(/\d\s*([a-zåäö]+\.?)\s*$/i)?.[1] ?? v.unit ?? countedIn(r.cols)).trim(), odd = unit && !COUNTED.test(unit)
     if (odd) { issue(`Rad ${n + 1} (${name}): antalet anges i ${unit}, inte i styck (${v.quantity}).`); q = null }
     else if (q === null) issue(`Rad ${n + 1} (${name}): antalet kunde inte läsas${v.quantity ? ` (${v.quantity})` : ''}.`)
     else if (!Number.isInteger(q)) issue(`Rad ${n + 1} (${name}): antalet är inte ett heltal (${v.quantity}). Kontrollera det.`)
@@ -412,7 +412,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     if (first!.some((c) => c.kind === 'unitPrice') && u === null) issue(`Rad ${n + 1} (${name}): priset kunde inte läsas.`)
     if (first!.some((c) => c.kind === 'amount') && a === null) issue(`Rad ${n + 1} (${name}): beloppet kunde inte läsas.`)
     let kg = net ? readNumber(net, dec) : null
-    if (net && foreign(net, colLabel('netWeight'))) { issue(`Rad ${n + 1} (${name}): vikten anges inte i kilo (${net}${/[a-z]/i.test(net) ? '' : `, ${colLabel('netWeight')}`}).`); kg = null }
+    if (net && foreign(net, colLabel('netWeight', r.cols))) { issue(`Rad ${n + 1} (${name}): vikten anges inte i kilo (${net}${/[a-z]/i.test(net) ? '' : `, ${colLabel('netWeight', r.cols)}`}).`); kg = null }
     else if (first!.some((c) => c.kind === 'netWeight') && kg === null) issue(`Rad ${n + 1} (${name}): nettovikten kunde inte läsas.`)
     if (!description) description = r.detail.join(' ').trim()
     if (/\s/.test(article)) spaced.push(`${article} (rad ${n + 1})`)
@@ -434,11 +434,11 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   res.extra = Math.round(res.extra * 100) / 100
   const last = totals.filter((t) => !t.sub).length ? totals.filter((t) => !t.sub) : totals
   for (const k of ['quantity', 'netWeight', 'grossWeight', 'packages', 'amount'] as const) {
-    const texts = last.flatMap((t) => (t.v[k] && isNum(t.v[k]!) ? [t.v[k]!] : []))
-    if (!texts.length) continue
-    const aim = k === 'amount' ? sum('amount') + res.extra : k === 'quantity' || k === 'netWeight' ? sum(k) : null
-    const t = texts.find((x) => aim !== null && read(x) !== null && near(read(x)!, aim)) ?? texts.at(-1)!, n = read(t)
-    if (n !== null) res.stated[k] = (k === 'netWeight' || k === 'grossWeight') && foreign(t, colLabel(k)) ? undefined : keep(t, n)
+    // Den sista summan är dokumentets slutsumma. Den gäller även när en tidigare summa stämmer bättre med raderna.
+    const stated = last.filter((t) => t.v[k] && isNum(t.v[k]!)).at(-1)
+    if (!stated) continue
+    const t = stated.v[k]!, n = read(t)
+    if (n !== null) res.stated[k] = (k === 'netWeight' || k === 'grossWeight') && foreign(t, colLabel(k, stated.cols)) ? undefined : keep(t, n)
   }
   // Betalas moms eller rabatt utanför tabellen räcker det att delsumman stämmer, men avvikelsen ska synas
   if (res.stated.amount && !near(parseNumber(res.stated.amount)!, sum('amount') + res.extra)) {

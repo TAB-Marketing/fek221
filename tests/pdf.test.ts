@@ -98,6 +98,18 @@ describe('varurader ur uppladdade PDF:er', () => {
     for (const h of ['Net weight (g)', 'Net weight (lbs)', 'Net weight, g']) { const t = table('Quantity', h, '10', '500'); expect(t.lines[0].netWeight, h).toBe(''); expect(t.issues.join(), h).toContain('inte i kilo') }
     for (const [q, h] of [['Quantity (PCS)', 'Net weight (kg)'], ['Antal (st)', 'N.W. (KGS)'], ['Qty', 'Net weight']]) { const t = table(q, h, '10', '5'); expect(t.issues, h).toEqual([]); expect(t.lines[0].netWeight).toBe('5 kg') }
   })
+  const place = (rows: (string | number)[][], X = [0.05, 0.25, 0.5, 0.65, 0.82]) => readRows(rows.flatMap(([page, ...r], i) => r.flatMap((s, j) => (s ? [{ str: String(s), x: X[j], y: 0.2 + i * 0.03, w: String(s).length * 0.008, h: 0.012, em: 0.016, page: Number(page) }] : []))))
+  it('använder dokumentets slutsumma även när en tidigare summa stämmer med raderna', () => {
+    const t = place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10.00', '100.00'], [1, 'Total', '', '', '', '100.00'], [1, 'Grand total', '', '', '', '150.00']])
+    expect(t.stated.amount).toBe('150.00')
+    const d = asDoc({ type: 'invoice', fields: { quantity: '10 pcs', total: '150.00' }, boxes: {}, text: '', draft: false, lines: t.lines, reading: { issues: t.issues } })
+    expect(rader([d])?.what).toContain('men dokumentet anger 150.00')
+  })
+  it('läser varje rad med enheten i sin egen sidas rubrik', () => {
+    const t = place([[1, 'Item No', 'Description', 'Quantity (pcs)', 'Net weight (kg)'], [1, 'A-1', 'Mug', '10', '5'], [2, 'Item No', 'Description', 'Quantity (doz)', 'Net weight (lbs)'], [2, 'A-2', 'Cup', '20', '10']])
+    expect(t.lines.map((l) => [l.article, l.quantity, l.netWeight])).toEqual([['A-1', '10 pcs', '5 kg'], ['A-2', '', '']])
+    expect(t.issues.join()).toContain('Rad 2 (A-2): antalet anges i doz'); expect(t.issues.join()).toContain('Rad 2 (A-2): vikten anges inte i kilo')
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)
