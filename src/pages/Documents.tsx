@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, C
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, shownLines, requestable, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, shownLines, requestable, requestFacts, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -205,9 +205,11 @@ function FindingDetail({ f, docs, ship, onBack, onShow, onDraft, onResolve }: { 
 /** Skapa dokument: uppgifterna anges en gång, en rad per produkt, och varje dokument byggs ur samma källa. */
 /** Färdigt meddelande till den som utfärdar dokumentet. Appen skickar inget, användaren kopierar eller öppnar sin e-post. */
 function RequestModal({ type, ship, docs, products, onClose, onDone }: { type: DocType; ship?: Shipment; docs: DocRecord[]; products: Product[]; onClose: () => void; onDone: (how: 'Kopierad' | 'Öppnad i e-post') => void }) {
-  const req = useMemo(() => requestFor(type, factsFor(docs, ship, products), ship, activeDocs(docs).find((d) => d.type === 'invoice')?.fields.docNo), [type, docs, ship, products])
+  const req = useMemo(() => requestFor(type, requestFacts(docs, ship, products), ship, activeDocs(docs).find((d) => d.type === 'invoice')?.fields.docNo), [type, docs, ship, products])
   const [subject, setSubject] = useState(req.subject), [body, setBody] = useState(req.body)
-  const copy = async () => { try { await navigator.clipboard.writeText(`${subject}\n\n${body}`) } catch { /* utan urklipp går texten att markera och kopiera för hand */ } onDone('Kopierad') }
+  const [failed, setFailed] = useState(false)
+  // Begäran räknas som kopierad först när urklippet har tagit emot texten. Annars ligger den kvar för kopiering för hand.
+  const copy = async () => { try { await navigator.clipboard.writeText(`${subject}\n\n${body}`) } catch { setFailed(true); return } onDone('Kopierad') }
   const mail = () => { window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; onDone('Öppnad i e-post') }
   return (
     <Modal open wide onClose={onClose} title={`Begär ${DOC[type].sv.toLowerCase()}`} sub={`Till: ${req.to}`} footer={<><Button onClick={onClose}>Stäng</Button><Button icon={Copy} onClick={() => void copy()}>Kopiera texten</Button><Button variant="primary" icon={MailQuestion} onClick={mail}>Öppna i e-post</Button></>}>
@@ -215,6 +217,7 @@ function RequestModal({ type, ship, docs, products, onClose, onDone }: { type: D
         <Notice>{req.how} ClearPort skickar ingenting själv. Ladda upp dokumentet här när det kommer, så jämförs det med faktura och packlista.</Notice>
         <Field label="Ämne">{(fid) => <input id={fid} className="w-full rounded-lg border border-line bg-surface px-3 py-2" value={subject} onChange={(e) => setSubject(e.target.value)} />}</Field>
         <Field label="Meddelande" hint="Du kan ändra texten innan du kopierar den.">{(fid) => <textarea id={fid} rows={14} className="w-full rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
+        {failed && <div role="alert" data-testid="begaran-fel"><Notice tone="warn" title="Texten kunde inte kopieras">Webbläsaren gav inte åtkomst till urklipp. Markera texten i rutan och kopiera den själv, eller välj Öppna i e-post.</Notice></div>}
       </div>
     </Modal>
   )

@@ -616,6 +616,21 @@ export interface DocRequest { to: string; how: string; subject: string; body: st
 /** Dokument som utfärdas av någon annan och därför begärs i stället för att skapas. */
 export const requestable = (t: DocType) => t in DRAFT_ONLY
 /**
+ * Uppgifterna en begäran ska bära: det som står i den gällande fakturan och packlistan, även när de kommer utifrån.
+ * Försändelsen och registret fyller bara i det som dokumenten saknar. Skiljer sig dokumenten åt gäller fakturan.
+ */
+export function requestFacts(docs: DocRecord[], s?: Shipment, products: Product[] = []): Facts {
+  const out = factsFor(docs, s, products), act = activeDocs(docs)
+  const src = (['packing', 'invoice'] as DocType[]).map((t) => act.find((d) => d.type === t && d.source !== 'Skapad')).filter((d): d is DocRecord => !!d)
+  for (const d of src) for (const k of HEAD) if (d.fields[k]) out.fields[k] = d.fields[k]
+  const rows = src.filter((d) => d.lines?.length), full = rows.at(-1)
+  if (full?.lines) {
+    const other = rows.filter((d) => d !== full).flatMap((d) => d.lines!)
+    out.lines = full.lines.map((l) => { const o = other.find((x) => x.article === l.article); return { article: l.article, description: l.description, hsCode: l.hsCode || o?.hsCode || '', origin: l.origin || o?.origin || '', quantity: raw(l.quantity), unitPrice: raw(l.unitPrice || o?.unitPrice), netWeight: raw(l.netWeight || o?.netWeight) } })
+  }
+  return out
+}
+/**
  * Vem som ska få begäran beror på riktningen. Vid import är det leverantören som lämnar lastinstruktionen
  * och ansöker om ursprungsintyget, så begäran går dit. Vid export går den till transportören eller handelskammaren.
  */

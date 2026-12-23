@@ -350,6 +350,18 @@ describe('skapa dokument ur samma uppgifter', () => {
     const merged = docs.map((d) => ({ ...d, lines: [{ ...d.lines![0], article: 'A-1 A-10' }] }))
     expect(e.reviewDocuments({ docs: merged, products, required: [], expectedNet: net, expected }).findings.some((f) => f.code === 'RADER')).toBe(true)
   })
+  it('begäran bär den gällande fakturans och packlistans uppgifter, även när dokumenten kommer utifrån', async () => {
+    const r = await run(DEMO_SHIPMENT), e = r.e
+    const up = r.docs.filter((d) => d.type === 'invoice' || d.type === 'packing').map((d) => ({ ...d, source: 'Uppladdad' as const, fields: { ...d.fields, grossWeight: '9 999 kg', seller: 'Annan Säljare Ltd., Ningbo, China' }, lines: d.lines?.map((l, i) => (i === 0 ? { ...l, quantity: '77' } : l)) }))
+    expect(e.factsFor(up, r.ship, r.products).fields.grossWeight).not.toBe('9 999 kg')
+    const f = e.requestFacts(up, r.ship, r.products), body = e.requestFor('bl', f, r.ship, 'INV-1').body
+    expect(f.fields.grossWeight).toBe('9 999 kg')
+    expect(f.lines[0].quantity).toBe('77')
+    expect(body).toContain('Annan Säljare Ltd., Ningbo, China')
+    expect(body).toContain('Gross weight: 9 999 kg')
+    // Utan dokument utifrån är uppgifterna desamma som i skapandet.
+    expect(e.requestFacts(r.docs, r.ship, r.products)).toEqual(e.factsFor(r.docs, r.ship, r.products))
+  })
   it('begäran går till leverantören vid import och till utfärdaren vid export, med samma uppgifter som dokumenten', async () => {
     const r = await run(DEMO_SHIPMENT), e = r.e
     expect(r.ship.direction).toBe('Import')
