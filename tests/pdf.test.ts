@@ -146,6 +146,13 @@ describe('varurader ur uppladdade PDF:er', () => {
     }
     for (const x of ['Total: 100.00', 'Total - 100.00', 'Total USD 100.00']) expect(parseNumber(sum(x)), x).toBe(100)
   })
+  it('tar med frakten när totalbeloppet räknas ur raderna', () => {
+    const rows = [['Item No', 'Description', 'Qty', 'Unit price', 'Amount'], ['A-1', 'Mug', '10', '10.00', '100.00'], ['', 'Freight', '', '', '20.00'], ['Total quantity', '', '10', '', '']], X = [0.05, 0.25, 0.5, 0.65, 0.82]
+    const lines = rows.map((r, i) => ({ y: 0.2 + i * 0.03, items: r.flatMap((str, j) => (str ? [{ str, x: X[j], y: 0.2 + i * 0.03, w: str.length * 0.008, h: 0.012, em: 0.016, page: 1 }] : [])) }))
+    const x = interpret({ text: 'COMMERCIAL INVOICE', lines } as unknown as Parameters<typeof interpret>[0], 'faktura.pdf')
+    expect(parseNumber(x.fields.total)).toBe(120); expect(x.reading?.derived).toContain('total'); expect(rader([asDoc(x)])).toBeUndefined()
+    expect(parseNumber(refreshTotals(x.fields, asDoc(x), x.lines!).fields.total)).toBe(120)
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)

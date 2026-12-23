@@ -137,7 +137,7 @@ export function interpret(read: { text: string; lines: Line[]; pages?: number },
     if (!single && !issues.length) issues.push('Inga varurader kunde läsas ur dokumentet.')
     return { type, fields, boxes, text: read.text, draft, ...(issues.length ? { reading: { issues } } : {}) }
   }
-  const sums = totalsOf(t.lines, fields.currency ?? '')
+  const sums = totalsOf(t.lines, fields.currency ?? '', t.extra)
   for (const k of ['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const) if (DOC_FIELDS[type].includes(k) && sums[k]) { fields[k] = sums[k]; delete boxes[k]; if (t.boxes[k]) boxes[k] = t.boxes[k] }
   // Summor som dokumentet anger går före. Saknas de räknas de ur raderna, och då finns inget att stämma av mot.
   const derived: FieldKey[] = []

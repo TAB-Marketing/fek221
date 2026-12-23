@@ -97,11 +97,11 @@ const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolea
 /** Kollin anges som pallar när godset är tungt nog för det, annars som kartonger. */
 const packUnit = (net: number, packages: number) => (packages > 0 && net / packages < 60 ? 'cartons' : 'pallets')
 /** Sammanlagda uppgifter räknade ur raderna. Ett dokuments huvud ska alltid gå att härleda så här. */
-export function totalsOf(lines: DocLine[], currency = '') {
+export function totalsOf(lines: DocLine[], currency = '', /** Frakt, moms och rabatt som ingår i totalbeloppet. */ extra = 0) {
   const sum = (k: keyof DocLine) => lines.reduce((a, l) => a + (parseNumber(l[k]) ?? 0), 0)
   return {
     article: uniq(lines.map((l) => l.article)).join(', '), description: uniq(lines.map((l) => l.description)).join('; '), hsCode: uniq(lines.map((l) => l.hsCode)).join(', '), origin: uniq(lines.map((l) => l.origin)).join(', '),
-    quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount'))} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
+    quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount') + extra)} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
   }
 }
 /**
@@ -111,7 +111,7 @@ export function totalsOf(lines: DocLine[], currency = '') {
 export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, lines: DocLine[]): { fields: DocRecord['fields']; derived: FieldKey[] } {
   const all = { ...fields }, derived: FieldKey[] = []
   if (!lines.length) return { fields: all, derived }
-  const sums = totalsOf(lines, fields.currency ?? '')
+  const sums = totalsOf(lines, fields.currency ?? '', before.reading?.extra)
   for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) {
     const untouched = before.reading?.derived?.includes(k) && all[k] === before.fields[k]
     if ((untouched || !all[k]?.trim()) && lines.some((x) => x[l])) { all[k] = sums[k]; derived.push(k) } else if (untouched) delete all[k]
