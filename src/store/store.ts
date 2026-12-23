@@ -6,7 +6,7 @@ import { FAMILY, generateProducts } from '@/data/products'
 import { affects, REGULATIONS, SCENARIO_REG } from '@/data/regulations'
 import { demoShipment, generateShipments, isActive, statusFromFindings } from '@/data/shipments'
 import { type Integration, seedAudit, seedComments, seedIntegrations, seedNotifications, seedSettings, seedTasks, type Settings } from '@/data/seed'
-import type { AuditEntry, Baseline, Check, Comment, DocLine, DocRecord, DocType, FieldKey, Finding, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
+import type { AuditEntry, Baseline, Check, Comment, DocLine, DocRecord, DocType, FieldKey, Finding, FreightBooking, Notification, Permission, Product, ProductStatus, Regulation, Shipment, ShipmentStatus, Task } from '@/data/types'
 import { type Answers, type Classification, detectAnswers, type Profile } from '@/engine/classify'
 import { profileFor } from '@/engine/profiles'
 import { activeDocs, buildDocs, correctedVersion, creatable, DEMO_SHIPMENT, DOC, createdDocs, docsFromFacts, docTitle, type Facts, FIELD, openFindings, patchDoc, requiredDocs, weightOf } from '@/engine/documents'
@@ -14,7 +14,9 @@ import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { ROI_DEFAULT, type RoiInput } from '@/engine/roi'
 import { DEMO_TODAY, nowIso } from '@/lib/date'
 import { code as fmt, num, parseNumber, setDisplayCurrency } from '@/lib/format'
+import { activeBooking, bookingBlockers, bookingRequest, formErrors, type FreightForm } from '@/engine/freight'
 import { classifier, dynamics, reviewer } from '@/services/demo'
+import { freight } from '@/services/freight'
 
 export const CUSTOM = 'EGEN'
 export const REVIEW_STEPS = ['Laddar upp dokument', 'Identifierar dokumenttyper', 'Extraherar information', 'Jämför dokumenten', 'Kontrollerar mot produktregistret', 'Kontrollerar mot relevanta regler', 'Sammanställer resultatet']
@@ -70,6 +72,8 @@ interface Data {
   shipments: Shipment[]; docs: Record<string, DocRecord[]>; customFindings: Finding[]
   /** Alla avvikelser som har identifierats per försändelse, även de som sedan har rättats. */
   baselines: Record<string, Baseline[]>
+  /** Fraktbokningar per försändelse, senaste sist. Avbokade ligger kvar. */
+  bookings: Record<string, FreightBooking[]>
   regs: Regulation[]; tasks: Task[]; notifications: Notification[]; audit: AuditEntry[]; comments: Comment[]
   integrations: Integration[]; settings: Settings; roi: RoiInput
   live: { docs: number; classifications: number; errors: number; shipments: number }
@@ -119,6 +123,9 @@ interface Actions {
   /** Inför samma värde i alla berörda dokument som nya, godkända versioner och granskar om. */
   unifyField: (shipmentId: string, finding: Finding, values: { type: DocType; field: FieldKey; value: string }[]) => Promise<void>
   createDocs: (shipmentId: string, facts: Facts, types: DocType[]) => Promise<void>
+  /** Bokar frakten hos vald transportör. Sant när bokningen är registrerad. */
+  bookFreight: (shipmentId: string, form: FreightForm) => Promise<boolean>
+  cancelFreight: (shipmentId: string) => Promise<void>
   requestCompletion: (shipmentId: string, finding: Finding) => void
   publishRegulation: () => void
   flagRegulation: (id: string) => number
@@ -158,7 +165,7 @@ function seed(): Data {
   const products = generateProducts()
   return {
     products, index: new Map(products.map((p, i) => [p.id, i])), counts: countProducts(products), dirty: new Set(),
-    shipments: generateShipments(products), docs: {}, customFindings: [], baselines: {}, regs: structuredClone(REGULATIONS), tasks: seedTasks(), notifications: seedNotifications(), audit: seedAudit(), comments: seedComments(),
+    shipments: generateShipments(products), docs: {}, customFindings: [], baselines: {}, bookings: {}, regs: structuredClone(REGULATIONS), tasks: seedTasks(), notifications: seedNotifications(), audit: seedAudit(), comments: seedComments(),
     integrations: seedIntegrations(), settings: seedSettings(), roi: { ...ROI_DEFAULT }, live: { docs: 0, classifications: 0, errors: 0, shipments: 0 }, userId: 'U1', unit: 'Alla',
   }
 }
@@ -186,7 +193,8 @@ export function trackBaseline(prev: Baseline[], found: Finding[], docs: DocRecor
 }
 
 export const useStore = create<State>()((set, get) => {
-  const lock = { classify: 0, review: 0 }
+  const lock = { classify: 0, review: 0, freight: 0 }
+  const booking = new Set<string>()
   let quickBackup: Product | null = null
   /** Försändelser vars dokument ännu inte är låsta får sina originaldokument sparade innan produktdata ändras. */
   const freezeDocs = (affected: Shipment[]) => {
@@ -388,7 +396,8 @@ export const useStore = create<State>()((set, get) => {
       lock.review++
       const s = demoShipment(get().product('P00001')!)
       const ps = get().linesOf(s)
-      set({ baselines: without(get().baselines, DEMO_SHIPMENT), docs: { ...get().docs, [DEMO_SHIPMENT]: buildDocs(s, ps) }, shipments: get().shipments.map((x) => (x.id === DEMO_SHIPMENT ? { ...s, status: 'Pågående granskning' } : x)), review: newReview() })
+      lock.freight++
+      set({ baselines: without(get().baselines, DEMO_SHIPMENT), bookings: without(get().bookings, DEMO_SHIPMENT), docs: { ...get().docs, [DEMO_SHIPMENT]: buildDocs(s, ps) }, shipments: get().shipments.map((x) => (x.id === DEMO_SHIPMENT ? { ...s, status: 'Pågående granskning' } : x)), review: newReview() })
       get().log({ area: 'Dokument', action: 'Dokument uppladdade', object: DEMO_SHIPMENT, link: `/forsandelser/${DEMO_SHIPMENT}`, after: '4 dokument', docs: ['Handelsfaktura', 'Packlista', 'Konossement', 'Produktblad'] })
     },
     loadCorrected: () => {
@@ -492,6 +501,33 @@ export const useStore = create<State>()((set, get) => {
       set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((x) => (x.id === docId || (x.type === d.type && x.state === 'Utkast' && x.version < d.version) ? { ...x, state: 'Godkänt utkast' as const } : x)) } })
       get().log({ area: 'Dokument', action: 'Rättelseutkast godkänt', object: `${sid}: ${DOC[d.type].sv} v${d.version}`, link: `/dokument?forsandelse=${sid}`, before: 'Utkast', after: 'Godkänt utkast', decision: 'Godkänd av människa' })
       get().toast('Utkastet är godkänt. Kör en ny granskning för att uppdatera resultatet.')
+    },
+    bookFreight: async (sid, form) => {
+      const st = get(), s = st.shipment(sid)
+      if (!s || !st.guard('försändelser') || booking.has(sid) || activeBooking(st.bookings[sid])) return false
+      const docs = st.docsOf(sid), carriers = freight.carriers(s.mode), carrier = carriers.find((c) => c.id === form.carrierId)
+      if (!carrier || bookingBlockers(s, docs, st.linesOf(s)).length || Object.keys(formErrors(form, s, carriers.map((c) => c.id))).length) { st.toast('Frakten kan inte bokas ännu. Kontrollera uppgifterna.', 'fel'); return false }
+      const request = bookingRequest(s, docs, form), run = lock.freight, by = st.userName()
+      booking.add(sid)
+      try {
+        const { ref } = await freight.book(request, `${sid.slice(-4)}-${(st.bookings[sid]?.length ?? 0) + 1}`)
+        if (run !== lock.freight) return false
+        set({ bookings: { ...get().bookings, [sid]: [...(get().bookings[sid] ?? []), { ref, carrier: carrier.name, status: 'Bokad', simulated: freight.simulated, request, at: nowIso(), by }] } })
+        get().log({ user: by, area: 'Försändelse', action: `Frakt bokad${freight.simulated ? ' (simulerat)' : ''}`, object: sid, link: `/forsandelser/${sid}?flik=frakt`, after: `${carrier.name}, ${ref}`, decision: 'Godkänd av människa' })
+        get().toast(`Frakten är bokad${freight.simulated ? ' (simulerat). Inget har skickats till transportören' : ''}.`)
+        return true
+      } catch { get().toast('Bokningen gick inte igenom. Försök igen.', 'fel'); return false } finally { booking.delete(sid) }
+    },
+    cancelFreight: async (sid) => {
+      const st = get(), b = activeBooking(st.bookings[sid]), s = st.shipment(sid)
+      if (!b || !s || !st.guard('försändelser')) return
+      if (s.status === 'Under transport' || s.status === 'Levererad') return st.toast('Transporten har avgått och kan inte avbokas här.', 'fel')
+      const run = lock.freight
+      try { await freight.cancel(b.ref) } catch { return get().toast('Avbokningen gick inte igenom. Försök igen.', 'fel') }
+      if (run !== lock.freight) return
+      set({ bookings: { ...get().bookings, [sid]: (get().bookings[sid] ?? []).map((x) => (x.ref === b.ref ? { ...x, status: 'Avbokad' as const, cancelledAt: nowIso(), cancelledBy: get().userName() } : x)) } })
+      get().log({ area: 'Försändelse', action: `Frakt avbokad${b.simulated ? ' (simulerat)' : ''}`, object: sid, link: `/forsandelser/${sid}?flik=frakt`, before: `${b.carrier}, ${b.ref}`, after: 'Avbokad' })
+      get().toast('Frakten är avbokad.')
     },
     requestCompletion: (sid, f) => {
       if (!get().guard('dokument')) return
@@ -627,7 +663,7 @@ export const useStore = create<State>()((set, get) => {
       const st = get()
       const drop = (keep: (p: Product) => boolean) => { const products = get().products.filter(keep); set({ products, index: new Map(products.map((p, i) => [p.id, i])), counts: countProducts(products), dirty: new Set([...get().dirty].filter((id) => products.some((p) => p.id === id))) }) }
       if (n === 1) { drop((p) => !(p.source === 'AI-klassificering' && p.sku === 'KS-5000')); st.resetClassify('image') }
-      if (n === 2) { lock.review++; const docs = { ...st.docs }; delete docs[DEMO_SHIPMENT]; set({ docs, baselines: without(st.baselines, DEMO_SHIPMENT), shipments: st.shipments.map((s) => (s.id === DEMO_SHIPMENT ? demoShipment(st.product('P00001')!) : s)), review: newReview() }) }
+      if (n === 2) { lock.review++; lock.freight++; const docs = { ...st.docs }; delete docs[DEMO_SHIPMENT]; set({ docs, baselines: without(st.baselines, DEMO_SHIPMENT), bookings: without(st.bookings, DEMO_SHIPMENT), shipments: st.shipments.map((s) => (s.id === DEMO_SHIPMENT ? demoShipment(st.product('P00001')!) : s)), review: newReview() }) }
       if (n === 3) { drop((p) => p.source !== 'Dynamics 365'); set({ integrations: get().integrations.map((i) => (i.id === 'd365' ? { ...i, state: 'Tillgänglig i demo', history: [], mapping: undefined, selected: undefined } : i)), registryScan: { phase: 'idle', progress: 0, total: 0, found: {}, scope: 'erp' }, tasks: get().tasks.filter((t) => !(t.auto && t.title.includes('importerade'))) }) }
       if (n === 4) {
         const ids = get().products.filter((p) => p.family === 'led-arbetslampa' && p.source === 'Register').map((p) => p.id)
@@ -639,12 +675,12 @@ export const useStore = create<State>()((set, get) => {
       if (n === 5) set({ roi: { ...ROI_DEFAULT } })
       if (n === 0) {
         // Snabbpresentationen: stolen i försändelsen saknar varukod i affärssystemet. Originalet sparas så att det kan läggas tillbaka.
-        lock.review++; lock.classify++
+        lock.review++; lock.classify++; lock.freight++
         const chair = st.product('P00001')!
         quickBackup ??= chair
         const docs = { ...st.docs }; delete docs[DEMO_SHIPMENT]
         st.patchProducts([chair.id], (p) => ({ ...p, code: null, suggested: null, duty: null, status: 'Saknar varukod', reason: 'Varukod saknas i affärssystemet', erpSynced: false, regulationId: undefined }))
-        set({ docs, baselines: without(st.baselines, DEMO_SHIPMENT), shipments: st.shipments.map((x) => (x.id === DEMO_SHIPMENT ? demoShipment(get().product('P00001')!) : x)), review: newReview(), classify: newClassify('image'), roi: { ...ROI_DEFAULT } })
+        set({ docs, baselines: without(st.baselines, DEMO_SHIPMENT), bookings: without(st.bookings, DEMO_SHIPMENT), shipments: st.shipments.map((x) => (x.id === DEMO_SHIPMENT ? demoShipment(get().product('P00001')!) : x)), review: newReview(), classify: newClassify('image'), roi: { ...ROI_DEFAULT } })
       }
     },
     leaveScenario: (n) => {
@@ -655,7 +691,7 @@ export const useStore = create<State>()((set, get) => {
       if (get().product(b.id)?.status === 'Saknar varukod') { lock.classify++; get().patchProducts([b.id], () => b); set({ classify: newClassify('image') }) }
     },
     reset: async () => {
-      lock.classify++; lock.review++; quickBackup = null
+      lock.classify++; lock.review++; lock.freight++; quickBackup = null
       await idbKeys().then((ks) => delMany(ks.filter((k) => String(k).startsWith('clearport-demo-') || String(k).startsWith('file:')))).catch(() => {})
       setDisplayCurrency('SEK')
       set({ ...seed(), classify: newClassify(), review: newReview(), registryScan: { phase: 'idle', progress: 0, total: 0, found: {}, scope: 'register' }, demo: { open: false, scenario: null, step: 0, startedAt: 0, busy: false }, assistantOpen: false })
@@ -682,7 +718,7 @@ export const useStore = create<State>()((set, get) => {
 export const profileForFamily = (family: string) => { const m: Record<string, string> = { kontorsstol: 'kontorsstol', troja: 'bomullstroja', 'led-arbetslampa': 'led', stege: 'stege', laptop: 'laptop', skrivbord: 'skrivbord', skor: 'skor', vattenflaska: 'flaska', termos: 'flaska', horlurar: 'horlurar', handske: 'handskar' }; return m[family] ?? `fam:${family}` }
 export type { Profile }
 
-const PERSIST = ['shipments', 'docs', 'customFindings', 'baselines', 'regs', 'tasks', 'notifications', 'audit', 'comments', 'integrations', 'settings', 'roi', 'live', 'userId', 'unit'] as const
+const PERSIST = ['shipments', 'docs', 'customFindings', 'baselines', 'bookings', 'regs', 'tasks', 'notifications', 'audit', 'comments', 'integrations', 'settings', 'roi', 'live', 'userId', 'unit'] as const
 type Saved = Pick<State, (typeof PERSIST)[number]> & { products: Product[] }
 let timer: ReturnType<typeof setTimeout> | undefined
 useStore.subscribe((s, prev) => {

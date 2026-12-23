@@ -76,6 +76,7 @@ export const seedIntegrations = (): Integration[] => {
     i('shopify', 'Shopify', H, 'Produkter, varianter och order till länder utanför EU.', ['Produkter', 'Order']), i('woo', 'WooCommerce', H, 'Produkter och order.', ['Produkter', 'Order']),
     i('tulltaxan', 'Tullverkets Tulltaxan', T, 'Fildistribution med varukoder, tullsatser och bestämmelser.', ['Varukoder', 'Tullsatser', 'Bestämmelser'], 'Kräver konfigurering'), i('taric', 'EU TARIC', T, 'Unionens integrerade tulltaxa.', ['Varukoder', 'Åtgärder'], 'Kräver konfigurering'), i('a2m', 'EU Access2Markets', T, 'Villkor och tullsatser för export.', ['Exportvillkor', 'Ursprungsregler'], 'Kräver konfigurering'),
     i('dhl', 'DHL', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('ups', 'UPS', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('fedex', 'FedEx', L, 'Bokning och spårning.', ['Sändningar', 'Spårning']), i('postnord', 'PostNord', L, 'Sändningar i Norden.', ['Sändningar', 'Spårning']),
+    i('dfds', 'DFDS', L, 'Bokning av vägtransporter i Europa.', ['Bokningar']),
     i('maersk', 'Maersk', L, 'Containerstatus och ankomsttider.', ['Containrar', 'Ankomsttider'], 'Simulerat ansluten', [{ at: at(1, '06:00'), text: 'Uppdatering av ankomsttider', count: 61, ok: true }]),
   ]
 }

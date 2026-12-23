@@ -87,6 +87,19 @@ Användaren kan rätta raderna i en tabell, och rättningen loggas.
 Klarar inte: skannade dokument, tabeller utan rubriker och rubriker på andra språk än svenska och engelska. Då kommer en varning.
 Testfilerna i `tests/pdf/` är påhittade och skapas med `scripts/testdokument/skapa.py`.
 
+## Boka frakt
+
+Varje försändelse har fliken Frakt. Bokningen hämtar parter, kollin, bruttovikt, varukod och varubeskrivning ur de granskade dokumenten.
+Användaren fyller bara i det som dokumenten saknar: transportör, datum, volym och om sändningen innehåller farligt gods.
+
+- Bokningen är **simulerad**. Inget skickas, referensen börjar med `SIM-` och inga priser eller transporttider från transportörer visas. DHL, DFDS och Maersk är exempel, inte partner.
+- Fel i dokumenten stoppar bokningen (`bookingBlockers` i `src/engine/freight.ts`). Konossement och CMR krävs inte, eftersom de utfärdas efter bokningen.
+- Leveransvillkoret avgör vem som bokar. Vid import på DAP bokar säljaren, och då går det inte att boka här.
+- Ändras dokumenten efter bokningen visas vilka uppgifter som skiljer sig.
+
+`FreightProvider` i `src/services/ports.ts` är gränssnittet mot en transportör. En skarp version ersätter `src/services/freight.ts`
+med en adapter mot en egen server, som håller avtal och nycklar och anropar transportören eller en samlingstjänst.
+
 ## Genomgående rättning
 
 När dokumenten anger olika värden för samma uppgift visar **Gör lika i alla dokument** de värden som förekommer och var de står.
@@ -119,7 +132,8 @@ Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är S
 | Förklaringen till en varukod | Härleds ur underlaget och regelträdet. Visar varifrån varje egenskap kommer, vägen genom tulltaxan, bortvalda alternativ och det som saknas. Lydelserna är förkortade. |
 | Bildigenkänning | Bara exempelbilderna känns igen. För egna bilder väljer användaren produkttyp. |
 | Säkerhetsnivå | Satt för hand per utfall. Inte uppmätt träffsäkerhet. |
-| ERP, frakt och tulldatabaser | Simulerade. Synkroniseringen till Dynamics 365 uppdaterar det lokala registret och registreras bara en gång. |
+| Fraktbokning | Kontrollen av dokumenten före bokning är riktig logik. Själva bokningen är simulerad. |
+| ERP och tulldatabaser | Simulerade. Synkroniseringen till Dynamics 365 uppdaterar det lokala registret och registreras bara en gång. |
 | Produktbilder | Renderade i 3D med `scripts/produktbilder/render.py`. |
 
 ## Tulldata med källa och datum

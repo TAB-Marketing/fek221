@@ -1,11 +1,12 @@
 import { zipSync } from 'fflate'
 import { reveal } from '@/lib/scroll'
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Copy, Database, Download, Equal, FilePlus2, FilePen, FileSearch, FileText, LoaderCircle, MailQuestion, PencilLine, Play, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Truck, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
 import { activeDocs, missingDocs, openIssues, refreshTotals, unsureCharge, shownLines, REQUESTABLE, isInstruction, requestable, requestFacts, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeBooking, bookingBlockers } from '@/engine/freight'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -26,7 +27,7 @@ const ACCEPT = '.pdf,.txt,image/*,application/pdf'
 const docName = (d: DocRecord) => `${docTitle(d).sv} v${d.version}`
 
 export function Documents() {
-  const s = useStore(), r = s.review
+  const s = useStore(), r = s.review, nav = useNavigate()
   const [qs, setQs] = useSearchParams()
   const want = qs.get('forsandelse') ?? r.shipmentId
   useEffect(() => { const x = st(); if (x.review.shipmentId !== want && (want === CUSTOM || x.shipment(want))) x.openReview(want) }, [want])
@@ -48,6 +49,7 @@ export function Documents() {
   const base = s.baselines[id] ?? known.map((f) => ({ id: f.id, title: f.title, severity: f.severity, label: '', before: [] }))
   const openNow = known.filter((f) => f.state !== 'Åtgärdad')
   const allDone = r.phase === 'done' && base.length > 0 && openNow.length === 0 && !docs.some((d) => d.state === 'Utkast')
+  const canBook = r.phase === 'done' && !!ship && !activeBooking(s.bookings[id]) && !bookingBlockers(ship, docs, s.linesOf(ship)).length
   const drafts = docs.filter((d) => d.state === 'Utkast'), stale = r.phase === 'done' && docs.some((d) => d.state === 'Godkänt utkast' && d.createdAt > (ship?.runs.at(-1)?.at ?? ''))
 
   const upload = async (files: File[]) => {
@@ -87,6 +89,7 @@ export function Documents() {
 
   return (
     <Page title="Dokumentgranskning" sub="Jämför dokumenten med varandra, med produktregistret och med grundläggande regler innan varorna skickas." actions={<>
+      {canBook && <Button icon={Truck} onClick={() => nav(`/forsandelser/${id}?flik=frakt`)}>Boka frakt</Button>}
       {r.phase !== 'running' && docs.length > 0 && <Button icon={FileText} onClick={() => { pick(DEMO_SHIPMENT); s.loadDemoDocs() }}>Testa med exempeldokument</Button>}
       {r.phase !== 'running' && docs.length > 0 && <Button icon={FilePen} onClick={() => setCreate(true)}>{made ? 'Ändra uppgifterna' : 'Skapa dokumenten här'}</Button>}
       {docs.length > 0 && <Button variant="primary" icon={r.phase === 'done' ? RefreshCw : Play} disabled={!active.length || r.phase === 'running'} onClick={() => void s.runReview()}>{r.phase === 'done' ? 'Granska igen' : 'Granska dokumenten'}</Button>}</>}>

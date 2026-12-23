@@ -132,6 +132,16 @@ export interface Shipment {
   inject: FindingCode[]
 }
 
+export interface FreightParty { name: string; address: string; country: string; contact: string; email: string }
+/** Uppgifterna som skickas till en transportör. Oberoende av vilken transportör eller samlingstjänst som tar emot dem. */
+export interface BookingRequest {
+  shipmentId: string; carrierId: string; mode: Mode; incoterm: string; date: string; from: string; to: string
+  sender: FreightParty; receiver: FreightParty
+  goods: { description: string; packages: number; packageType: string; grossKg: number; hsCodes: string[]; invoiceNo: string; packingListNo: string }
+  volumeM3: number; dangerousGoods: boolean; note: string
+}
+export interface FreightBooking { ref: string; carrier: string; status: 'Bokad' | 'Avbokad'; simulated: boolean; request: BookingRequest; at: string; by: string; cancelledAt?: string; cancelledBy?: string }
+
 export interface Comment { id: string; ref: string; user: string; at: string; text: string }
 export interface Task {
   id: string; title: string; description: string; assigneeId: string; priority: 'Låg' | 'Normal' | 'Hög'; due: string
