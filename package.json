@@ -8,6 +8,7 @@
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
     "test": "vitest run",
+    "tulldata": "node scripts/tulldata/importera.mjs",
     "lint": "oxlint src tests",
     "typecheck": "tsc --noEmit"
   },

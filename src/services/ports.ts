@@ -5,7 +5,7 @@
 import type { Answers, Classification, ClassifyContext, Profile } from '@/engine/classify'
 import type { ReviewInput } from '@/engine/documents'
 import type { Check, DocRecord, Finding, Product } from '@/data/types'
-import type { TariffLine } from '@/data/nomenclature'
+import type { RatedLine } from '@/data/nomenclature'
 
 export interface ImageFacts { width: number; height: number; colour: string; recognised: false | { profileId: string; confidence: number } }
 
@@ -30,5 +30,5 @@ export interface ErpConnector {
 /** Officiell tulldata, exempelvis Tullverkets fildistribution eller TARIC. */
 export interface TariffSource {
   readonly version: string
-  lookup(code: string): Promise<TariffLine | undefined>
+  lookup(code: string): Promise<RatedLine | undefined>
 }
