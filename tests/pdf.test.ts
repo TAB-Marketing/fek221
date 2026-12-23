@@ -159,6 +159,14 @@ describe('varurader ur uppladdade PDF:er', () => {
       for (const at of [0, 4]) { const t = place([...head, [1, ...X.map((_, i) => (i === at ? label : ''))]]); expect(t.stated.amount, label).toBe('100.00'); expect(t.stated[k], label).toBe(v) }
     for (const label of ['Total: 100.00', 'Net total: 100.00', 'Total amount: 100.00']) expect(place([head[0], head[1], [1, label]]).stated.amount, label).toBe('100.00')
   })
+  it('räknar "Total freight" som frakt och inte som dokumentets summa', () => {
+    const head = [[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10.00', '100.00']], row = (a: string, n: string) => [1, a, '', '', '', n]
+    const run = (...rows: (string | number)[][]) => { const t = place([...head, ...rows]); return [t.extra, t.stated.amount, t.issues.length] }
+    for (const x of ['Total freight', 'Total VAT', 'Summa moms', 'Total amount of freight']) { expect(run(row(x, '20.00'), row('Grand total', '120.00')), x).toEqual([20, '120.00', 0]); expect(run([1, `${x}: 20.00`], row('Grand total', '120.00')), x).toEqual([20, '120.00', 0]) }
+    expect(run(row('Total discount', '20.00'), row('Grand total', '80.00'))).toEqual([-20, '80.00', 0])
+    expect(run(row('Freight', '15.00'), row('Insurance', '5.00'), row('Total freight and insurance', '20.00'), row('Grand total', '120.00'))).toEqual([20, '120.00', 0])
+    expect(run(row('VAT', '25.00'), row('Total incl. VAT', '125.00'))).toEqual([25, '125.00', 0])
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)

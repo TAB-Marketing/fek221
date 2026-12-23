@@ -34,6 +34,8 @@ const COUNTED = /^(pcs?|pieces?|pce|st|stk|styck|ea|each|units?|enheter|sets?|pa
 const TOTAL = /^(?:(?:grand|sub|invoice|net)[\s-]*)?total(?:t|s)?\b|^total(?:belopp|summa)|^summa\b|^delsumma|^att betala|^amount due|^balance due|^sum\b|^slutsumma/i
 const CHARGE = /\b(freight|frakt|insurance|försäkring|discount|rabatt|handling|packing (?:charge|cost|fee)|shipping|postage|porto|vat|moms|surcharge|tillägg|avgift|fee|deposit|förskott)\b/i
 const CARRIED = /carried (?:forward|over)|brought forward|^\(?continued|^fortsättning|^att transportera|^transport(?:eras|erat)?\b(?=[\s\d.,]*$)|^(?:page|sida) \d+|^\d+\s*(?:\/|of|av)\s*\d+$/i
+/** "Total freight" och "Summa moms" är summan av en avgift. "Total incl. VAT" är dokumentets summa. */
+const CHARGE_TOTAL = new RegExp(`^(?:(?:sub[\\s-]*)?total(?:t|s)?|summa|sum)\\s*(?:amount\\s*)?(?:of\\s*|for\\s*|av\\s*)?:?\\s*${CHARGE.source}`, 'i')
 const END = /^(?:bank|iban|swift|bic|payment|betalning|terms|remarks?|notes?|anmärkning|signature|signed|authori[sz]ed|we (?:hereby|certify)|the exporter|say\b|amount in words|country of origin of|beneficiary)/i
 
 /** Avgör vad en kolumnrubrik avser. Ordningen spelar roll: "Total qty" är ett antal, inte ett belopp. */
@@ -301,7 +303,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const res: TableResult = { lines: [], issues: [], stated: {}, extra: 0, boxes: {}, used: new Set() }
   const rows = toRows(items.map((i) => { const str = signed(i.str); return str === i.str ? i : { ...i, str, from: i.from ?? i } })), entries: Entry[] = [], issue = (s: string) => { if (!res.issues.includes(s)) res.issues.push(s) }
   const take = (r: Row) => r.cells.forEach((c) => c.items.forEach((i) => res.used.add(i.from ?? i)))
-  const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string; /** Antal summor som stod före posten. */ after: number }[] = []
+  const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string; /** Antal summor som stod före posten. */ after: number; /** Sant för en summa av avgifter, som kan upprepa poster som redan är lästa. */ sum: boolean }[] = []
   let cols: Column[] | null = null, first: Column[] | null = null, closed = false, prev: Row | null = null, page = 0, sawTable = false
   const title = titleOf?.(rows.filter((r) => r.page === rows[0]?.page).slice(0, 6).map((r) => r.cells.map((c) => c.text).join(' ')).join('\n')) ?? null
 
@@ -338,7 +340,8 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
       const no = of('article') || of('weak')
       return /\d/.test(no) && TOTAL.test(of('description')) && (/[a-z]/i.test(no) || isNum(of('quantity')))
     }
-    const totalRow = r.cells.some((c) => TOTAL.test(c.text)) && !asGoods(), cells = !totalRow ? r.cells.flatMap((c) => splitCell(c, cols!)) : r.cells.flatMap((c) => TOTAL.test(c.text) ? [c] : splitCell(c, cols!)).flatMap((c) => {
+    const chargeTotal = CHARGE_TOTAL.test(text) && totalKind(text) === undefined && !/\b(?:goods|varor)\b/i.test(text) && cols.some((c) => c.kind === 'amount') && !asGoods()
+    const totalRow = !chargeTotal && r.cells.some((c) => TOTAL.test(c.text)) && !asGoods(), cells = !totalRow ? r.cells.flatMap((c) => splitCell(c, cols!)) : r.cells.flatMap((c) => TOTAL.test(c.text) ? [c] : splitCell(c, cols!)).flatMap((c) => {
       const m = TOTAL.test(c.text) ? c.text.match(/^(\D*?)(-?(?:(?:USD|EUR|SEK|GBP|CNY|[$€£¥])\s*)?-?\d.*)$/i) : null
       if (!m) return TOTAL.test(c.text) ? [] : [c]
       return [{ ...c, text: m[2], x: c.x + ((c.r - c.x) * m[1].length) / c.text.length }]
@@ -368,11 +371,12 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     }
     const money = v.amount ?? v.unitPrice
     // "Shipping box" i hundra exemplar är en vara, inte en fraktkostnad
-    const fee = CHARGE.test(text) && (!id || (CHARGE.test(id) && !/[a-z]-?\d/i.test(id))) && (!q || readNumber(q) === 1) && cols.some((c) => c.kind === 'amount')
+    const fee = chargeTotal || CHARGE.test(text) && (!id || (CHARGE.test(id) && !/[a-z]-?\d/i.test(id))) && (!q || readNumber(q) === 1) && cols.some((c) => c.kind === 'amount')
     if (fee && entries.some((e) => e.anchor) && (money && isNum(money) || cells.some((c) => isNum(c.text)) || tailOf(text))) {
       const amount = v.amount && isNum(v.amount) ? v.amount : cells.filter((c) => isNum(c.text)).at(-1)?.text ?? tailOf(text)!
-      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount, after: totals.length }); take(r); entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
+      charges.push({ text: label || text, amount: /discount|rabatt|less|avdrag/i.test(text) && !amount.includes('-') ? `-${amount}` : amount, after: totals.length, sum: chargeTotal }); take(r); entries.push({ v: {}, box: {}, row: r, cols, anchor: false, partial: false, edge: true }); prev = r; continue
     }
+    if (chargeTotal) continue
     if (!closed && (END.test(text) || (prev && entries.some((e) => e.anchor) && r.base - prev.base > Math.max(r.h * 5, 0.06)))) closed = true
     const needsAmount = cols.some((c) => c.kind === 'amount')
     if (closed && !(id && q && (!needsAmount || v.amount && isNum(v.amount)))) continue
@@ -469,10 +473,13 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   }
   // Frakt, moms och rabatt ingår i slutsumman när de står före den. Det avgörs av läget och aldrig av att räkningen råkar gå ihop.
   const end = last.filter((t) => t.v.amount && isNum(t.v.amount)).at(-1), until = end ? totals.indexOf(end) : Infinity
-  for (const c of charges) {
-    const n = read(c.amount.replace('-', ''))
+  const value = (c: { amount: string }) => { const n = read(c.amount.replace('-', '')); return n === null ? null : c.amount.includes('-') ? -n : n }
+  for (const [i, c] of charges.entries()) {
+    const n = value(c)
+    // Summan av avgifter som redan är lästa var för sig räknas inte en gång till
+    if (c.sum && n !== null) { let s = 0; if (charges.slice(0, i).reverse().some((x) => { s += value(x) ?? 0; return near(s, n) })) continue }
     if (n === null || /^(?:varav|of which|including|inklusive)\b/i.test(c.text)) continue
-    if (c.after <= until) res.extra += c.amount.includes('-') ? -n : n
+    if (c.after <= until) res.extra += n
     else if (end!.sub || !/\b(?:vat|moms)\b/i.test(c.text)) issue(`${c.text} (${c.amount}) står efter summan ${end!.v.amount} och är inte medräknad. Kontrollera totalbeloppet.`)
   }
   res.extra = Math.round(res.extra * 100) / 100
