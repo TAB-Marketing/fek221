@@ -51,9 +51,11 @@ export function originMeasures(code: string, origin: string | null, on = DEMO_TO
     return { type, label: MEASURE_TYPES[type], text: texts.length === 1 ? (texts[0].startsWith('Cond') ? 'villkorad sats, se rättsakten' : texts[0]) : `${texts.length} olika satser, beror på tillverkare eller TARIC-nummer`, legal: [...new Set(xs.map((m) => m[6]))].join(', '), codes: [...new Set(xs.map((m) => m[0]))].filter((c) => code.length === 8 && c.startsWith(code) && !c.endsWith('00')) }
   })
 }
-/** Finns koden i den officiella nomenklaturen det här datumet? `null` när nomenklaturfilen inte är inläst. */
+/** Finns koden i den officiella nomenklaturen det här datumet? `null` när det inte är kontrollerat, alltså när filen eller koden inte är inläst. */
 export function codeExists(code: string, on = DEMO_TODAY, data = TARIFF_DATA): boolean | null {
   if (!data.source?.nomenclature) return null
+  const read = Object.entries(data.codes).filter(([c]) => c.startsWith(code.slice(0, 8)))
+  if (!read.length) return null
   // Ett KN-nummer finns om det självt eller något av dess TARIC-nummer gäller
-  return Object.entries(data.codes).some(([c, xs]) => (code.length === 8 ? c.startsWith(code) : c === code) && xs.some((x) => inForce(x.start, x.end, on)))
+  return read.some(([c, xs]) => (code.length === 8 || c === code) && xs.some((x) => inForce(x.start, x.end, on)))
 }

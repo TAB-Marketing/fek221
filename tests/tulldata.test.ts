@@ -23,7 +23,7 @@ const xlsx = (rows: string[][]) => {
   return zipSync({
     'xl/sharedStrings.xml': strToU8(`<sst>${all.map((s) => `<si><t>${s}</t></si>`).join('')}</sst>`),
     'xl/worksheets/sheet1.xml': strToU8(`<worksheet><sheetData>${rows.map((r, n) => `<row r="${n + 1}">${r.map((c, i) => (c ? `<c r="${String.fromCharCode(65 + i)}${n + 1}" t="s"><v>${all.indexOf(c)}</v></c>` : `<c r="${String.fromCharCode(65 + i)}${n + 1}"/>`)).join('')}</row>`).join('')}</sheetData></worksheet>`),
-    'docProps/core.xml': strToU8('<cp:coreProperties><dcterms:modified xsi:type="dcterms:W3CDTF">2026-12-01T08:00:00Z</dcterms:modified></cp:coreProperties>'),
+    'docProps/core.xml': strToU8('<cp:coreProperties><dcterms:created xsi:type="dcterms:W3CDTF">2020-01-01T08:00:00Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">2026-12-01T08:00:00Z</dcterms:modified></cp:coreProperties>'),
   })
 }
 const data: TariffData = {
@@ -58,6 +58,8 @@ describe('tulldata med källa', () => {
     expect(codeExists('96170000', '2027-01-01', data)).toBe(false)
     expect(codeExists('94054239', '2026-12-22', data)).toBe(true)
     expect(codeExists('9405423910', '2026-12-22', data)).toBe(false)
+    expect(codeExists('94013000', '2026-12-22', data)).toBe(false)
+    expect(codeExists('01012100', '2026-12-22', data)).toBeNull()
     expect(codeExists('94013900', '2026-12-22', { ...data, source: { ...data.source!, nomenclature: null } })).toBeNull()
   })
   it('ger klassificeringen satsen för det TARIC-nummer som föreslås', () => {

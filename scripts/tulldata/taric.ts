@@ -34,7 +34,8 @@ export function* readSheet(file: Uint8Array): Generator<string[]> {
 /** Datumet då filen sparades, enligt filen själv. */
 export function fileDate(file: Uint8Array): string | null {
   const z = unzipSync(file, { filter: (f) => f.name === 'docProps/core.xml' }), x = z['docProps/core.xml']
-  return x ? strFromU8(x).match(/<dcterms:(?:modified|created)[^>]*>(\d{4}-\d{2}-\d{2})/)?.[1] ?? null : null
+  const read = (tag: string) => (x ? strFromU8(x).match(new RegExp(`<dcterms:${tag}[^>]*>(\\d{4}-\\d{2}-\\d{2})`))?.[1] : undefined)
+  return read('modified') ?? read('created') ?? null
 }
 /** Excels löpnummer, dd-mm-åååå, dd/mm/åååå eller åååå-mm-dd. Okänt format stoppar inläsningen hellre än att gissas. */
 export function toIso(s: string): string | null {
@@ -66,7 +67,8 @@ export function readDuties(rows: Iterable<string[]>, codes = wantedCodes()): Mea
 }
 /** Kolumner enligt samma dokument, avsnitt 6.2. Andra produktlinjer än 80 är bara mellanrubriker. Alla TARIC-nummer under registrets KN-nummer behålls. */
 export function readNomenclature(rows: Iterable<string[]>, codes = wantedCodes()): TariffData['codes'] {
-  const out: TariffData['codes'] = {}, want = new Set(codes.map((c) => c.slice(0, 8)))
+  // Varje eftersökt KN-nummer får en post, även tom. Då skiljs en kod som saknas i källan från en som aldrig lästes in.
+  const want = new Set(codes.map((c) => c.slice(0, 8))), out: TariffData['codes'] = Object.fromEntries([...want].map((c) => [`${c}00`, []]))
   let good = 0
   for (const r of rows) {
     const g = goods(r[0])
