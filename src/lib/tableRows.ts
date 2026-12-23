@@ -444,6 +444,8 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
     if (q !== null && u !== null && a !== null) {
       settled = near(q * u, a)
       if (!settled) search: for (const qq of alts(v.quantity)) for (const uu of alts(v.unitPrice)) for (const aa of alts(v.amount)) if (near(qq * uu, aa)) { q = qq; u = uu; a = aa; settled = true; break search }
+      // 10 × 1.250 = 12.500 går ihop både med decimaltal och med tusental, och då avgör räkningen ingenting
+      if (settled && !dec) settled = alts(v.quantity).flatMap((qq) => alts(v.unitPrice).flatMap((uu) => alts(v.amount).filter((aa) => near(qq * uu, aa)))).length === 1
     }
     const unit = (v.quantity?.match(/\d\s*([a-zåäö]+\.?)\s*$/i)?.[1] ?? v.unit ?? countedIn(r.cols)).trim(), odd = unit && !COUNTED.test(unit)
     if (odd) { issue(`Rad ${n + 1} (${name}): antalet anges i ${unit}, inte i styck (${v.quantity}).`); q = null }

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, C
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, openIssues, refreshTotals, unsureCharge, shownLines, REQUESTABLE, isInstruction, requestable, requestFacts, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, openIssues, refreshTotals, unsureCharge, shownLines, REQUESTABLE, isInstruction, requestable, requestFacts, requestFor, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, rowColumns, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { activeBooking, bookingBlockers } from '@/engine/freight'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
@@ -318,7 +318,7 @@ function DraftModal({ f, docs, onClose, onSave }: { f: Finding; docs: DocRecord[
 function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
   const s = useStore()
   const [type, setType] = useState(d.type), [f, setF] = useState(d.fields), [rows, setRows] = useState<DocLine[]>(d.lines ?? [])
-  const cols = LINE_FIELDS[type], withRows = !!cols && rows.length > 0
+  const cols = rowColumns(type, d.reading?.issues ?? [], d.lines ?? []), withRows = !!cols && rows.length > 0
   // Med varurader räknas dessa uppgifter ur raderna och behöver inte skrivas två gånger
   const derived = new Set<FieldKey>(withRows ? (['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const).filter((k) => cols.includes(k)) : [])
   const unsure = unsureCharge(d.reading?.issues ?? []), hasCharge = withRows && cols.includes('amount')
@@ -364,7 +364,7 @@ function Viewer({ d, active, findings, selected, onEdit }: { d: DocRecord; activ
 }
 /** Varuraderna som lästes ur filen, med det som inte kunde läsas säkert. Visas ovanför filen så att de går att jämföra. */
 function ReadRows({ d, onEdit }: { d: DocRecord; onEdit: () => void }) {
-  const lines = d.lines ?? [], issues = d.reading?.issues ?? [], cols = LINE_FIELDS[d.type]!.filter((k) => lines.some((l) => l[k]))
+  const lines = d.lines ?? [], issues = d.reading?.issues ?? [], cols = rowColumns(d.type, issues, lines)!.filter((k) => lines.some((l) => l[k]))
   const right = (k: keyof DocLine) => k === 'quantity' || k === 'unitPrice' || k === 'netWeight' || k === 'amount'
   return (
     <section data-testid="utlasta-rader" className="mx-auto mb-4 max-w-[680px] rounded-lg border border-line bg-surface">

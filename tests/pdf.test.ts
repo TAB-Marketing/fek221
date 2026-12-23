@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DocRecord, Product } from '@/data/types'
-import { activeDocs, buildDocs, LINE_FIELDS, openIssues, patchDoc, refreshTotals, reviewDocuments } from '@/engine/documents'
+import { activeDocs, buildDocs, LINE_FIELDS, openIssues, patchDoc, refreshTotals, reviewDocuments, rowColumns } from '@/engine/documents'
 import { interpret, readPdf, type Extracted } from '@/lib/extract'
 import { parseNumber } from '@/lib/format'
 import { documentPdf } from '@/lib/pdf'
@@ -206,6 +206,22 @@ describe('varurader ur uppladdade PDF:er', () => {
     st.addDocs('egna-avgift', [d])
     save(1250, false); expect(now().reading).toMatchObject({ issues, confirmed: false }); expect(rader([now()])).toBeDefined()
     save(1.25, true); expect(parseNumber(now().fields.total)).toBe(101.25); expect(now().reading).toMatchObject({ issues: [], extra: 1.25 }); expect(rader([now()])).toBeUndefined()
+  })
+  it('varnar när räkningen går ihop på två sätt', () => {
+    const run = (price: string, amount: string) => place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', price, amount], [1, 'Total quantity', '', '10', '', '']]).issues.join()
+    expect(run('1.250', '12.500')).toContain('1.250 kan läsas både'); expect(run('1.250', '12500')).toBe(''); expect(run('1.250', '12.50')).toBe('')
+  })
+  it('varnar för tal som saknas i en rad även efter att uppgifterna har sparats', () => {
+    const l = (article: string, amount: string) => ({ article, description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10.00', netWeight: '', amount }), was = ['Rad 2 (A-2): beloppet kunde inte läsas.']
+    const once = openIssues(was, [l('A-1', '100.00'), l('A-2', '')], true)
+    expect(once).toEqual(['Rad 2 (A-2): beloppet saknas.']); expect(openIssues(once, [l('A-1', '100.00'), l('A-2', '')], true)).toEqual(once)
+    expect(openIssues(once, [l('A-2', '')], true)).toEqual(['Rad 1 (A-2): beloppet saknas.'])
+    expect(openIssues(once, [l('A-1', '100.00'), l('A-2', '50.00')], true)).toEqual([])
+  })
+  it('låter varje tal som varningarna gäller gå att fylla i', () => {
+    const l = (netWeight: string) => ({ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10', netWeight, amount: '100' })
+    expect(rowColumns('invoice', [], [l('5 kg'), l('')])).toContain('netWeight'); expect(rowColumns('invoice', ['Rad 1 (A-1): nettovikten saknas.'], [l('')])).toContain('netWeight')
+    expect(rowColumns('invoice', [], [l('')])).toEqual(LINE_FIELDS.invoice); expect(rowColumns('packing', [], [l('5 kg')])).toEqual([...LINE_FIELDS.packing!, 'unitPrice', 'amount']); expect(rowColumns('bl', [], [])).toBeUndefined()
   })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
