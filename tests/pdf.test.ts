@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DocRecord, Product } from '@/data/types'
-import { activeDocs, buildDocs, LINE_FIELDS, reviewDocuments } from '@/engine/documents'
+import { activeDocs, buildDocs, LINE_FIELDS, refreshTotals, reviewDocuments } from '@/engine/documents'
 import { interpret, readPdf, type Extracted } from '@/lib/extract'
 import { parseNumber } from '@/lib/format'
 import { documentPdf } from '@/lib/pdf'
@@ -109,6 +109,22 @@ describe('varurader ur uppladdade PDF:er', () => {
     const t = place([[1, 'Item No', 'Description', 'Quantity (pcs)', 'Net weight (kg)'], [1, 'A-1', 'Mug', '10', '5'], [2, 'Item No', 'Description', 'Quantity (doz)', 'Net weight (lbs)'], [2, 'A-2', 'Cup', '20', '10']])
     expect(t.lines.map((l) => [l.article, l.quantity, l.netWeight])).toEqual([['A-1', '10 pcs', '5 kg'], ['A-2', '', '']])
     expect(t.issues.join()).toContain('Rad 2 (A-2): antalet anges i doz'); expect(t.issues.join()).toContain('Rad 2 (A-2): vikten anges inte i kilo')
+  })
+  it('läser inte om ett entydigt tal för att räkningen ska gå ihop', () => {
+    const t = place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '4.125', '41250.00'], [1, 'Total', '', '', '', '41250.00']])
+    expect(parseNumber(t.lines[0].unitPrice)).toBe(4.125)
+    const d = asDoc({ type: 'invoice', fields: { quantity: '10 pcs', total: '41250.00' }, boxes: {}, text: '', draft: false, lines: t.lines, reading: { issues: t.issues } })
+    expect(rader([d])?.what).toContain('men raden anger 41250.00')
+  })
+  it('behåller en summa som en människa har skrivit, även när dokumentet sparas igen', () => {
+    const lines = [{ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10.00', netWeight: '', amount: '100.00' }]
+    const d = { ...asDoc({ type: 'invoice', fields: { currency: 'USD', total: '100.00 USD' }, boxes: {}, text: '', draft: false, lines, reading: { issues: [], derived: ['total'] } }), id: 'x2' }
+    const st = useStore.getState(), now = () => useStore.getState().docsOf('egna-summa')[0]
+    const save = (fields: DocRecord['fields'], rows = lines) => { const r = refreshTotals(fields, now(), rows); st.updateDocFields('egna-summa', 'x2', r.fields, 'invoice', rows, [], r.derived) }
+    st.addDocs('egna-summa', [d])
+    save(now().fields, [{ ...lines[0], amount: '110.00' }]); expect(parseNumber(now().fields.total)).toBe(110)
+    save({ ...now().fields, total: '120.00 USD' }); expect(now().reading?.derived).not.toContain('total')
+    save(now().fields); expect(now().fields.total).toBe('120.00 USD')
   })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)

@@ -374,7 +374,8 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const all = [...raws.flatMap((r) => (['quantity', 'unitPrice', 'netWeight', 'amount'] as const).map((k) => r.v[k] ?? '')), ...totals.flatMap((t) => (['netWeight', 'grossWeight', 'amount'] as const).map((k) => t.v[k] ?? '')), ...charges.map((c) => c.amount)]
   const dec = decimalOf(all)
   res.decimal = dec
-  const alts = (t?: string) => [...new Set([t ? readNumber(t, dec) : null, t ? parseNumber(strip(t)) : null, t ? formNumber(strip(t)) : null].filter((n): n is number => n !== null))]
+  // Andra läsningar prövas bara när dokumentet inte visar vilket decimaltecken det använder. Annars skulle ett verkligt räknefel kunna läsas bort.
+  const alts = (t?: string) => [...new Set((t ? dec ? [readNumber(t, dec)] : [parseNumber(strip(t)), formNumber(strip(t))] : []).filter((n): n is number => n !== null))]
   const hazy = (t?: string) => !!t && !dec && parseNumber(strip(t)) !== formNumber(strip(t)) && (/\.\d{3}\D*$/.test(t) || /[åäö]|antal|pris|vikt|belopp/i.test(first!.map((c) => c.label).join(' ')))
   // Enheten kan stå i cellen eller bara i rubriken. Allt annat än kilo och styck varnas det för.
   const foreign = (text: string, label: string) => { const u = text.match(/\d\s*([a-z]+)\.?\s*$/i)?.[1]; return u ? !/^(?:kgs?|kilos?|kilograms?)$/i.test(u) : /(?:^|[^a-z])(?:lbs?|pounds?|g|gr|grams?|gram|oz|ounces?|t|tons?|tonnes?|ton|mt)\)?\.?\s*$/i.test(label) }

@@ -104,6 +104,20 @@ export function totalsOf(lines: DocLine[], currency = '') {
     quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount'))} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
   }
 }
+/**
+ * Räknar om de summor som kommer från raderna när en människa har ändrat ett uppladdat dokument. En summa som står
+ * i dokumentet, eller som människan har skrivit själv, behålls och räknas inte längre som beräknad.
+ */
+export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, lines: DocLine[]): { fields: DocRecord['fields']; derived: FieldKey[] } {
+  const all = { ...fields }, derived: FieldKey[] = []
+  if (!lines.length) return { fields: all, derived }
+  const sums = totalsOf(lines, fields.currency ?? '')
+  for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) {
+    const untouched = before.reading?.derived?.includes(k) && all[k] === before.fields[k]
+    if ((untouched || !all[k]?.trim()) && lines.some((x) => x[l])) { all[k] = sums[k]; derived.push(k) } else if (untouched) delete all[k]
+  }
+  return { fields: all, derived }
+}
 /** Ändrar fält i ett dokument. Har dokumentet en enda varurad följer raden med, så att rad och huvud inte kan skilja sig. */
 export function patchDoc(d: DocRecord, patch: Partial<Record<FieldKey, string>>): DocRecord {
   const fields = { ...d.fields, ...patch }

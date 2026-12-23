@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, refreshTotals, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -304,11 +304,10 @@ function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
     // Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt
     const open = (d.reading?.issues ?? []).filter((x) => { const v = x.match(/(?:: |vikten )([\d.,\s]+)[^:]* kan läsas både/)?.[1].trim(); return !!v && lines.some((l) => [l.quantity, l.unitPrice, l.netWeight, l.amount].some((c) => c.startsWith(v))) })
     const sums = lines.length ? totalsOf(lines, f.currency ?? '') : null, all = { ...f }
-    // Summor som räknades ur raderna räknas om. Summor som står i dokumentet behålls.
-    if (sums) for (const k of d.reading?.derived ?? []) if (all[k] === d.fields[k]) delete all[k]
-    if (sums) { for (const k of derived) all[k] = sums[k as 'article'] || f[k]; for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) if (!all[k]?.trim() && lines.some((x) => x[l])) all[k] = sums[k] }
-    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => all[k]?.trim()).map((k) => [k, all[k]!.trim()]))
-    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open); s.setReview({ phase: 'idle', selected: null, checks: [] })
+    if (sums) for (const k of derived) all[k] = sums[k as 'article'] || f[k]
+    const re = refreshTotals(all, d, lines)
+    const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => re.fields[k]?.trim()).map((k) => [k, re.fields[k]!.trim()]))
+    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open, re.derived); s.setReview({ phase: 'idle', selected: null, checks: [] })
     s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter${lines.length ? `, ${lines.length} varurader` : ''}`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
   }
   return (
