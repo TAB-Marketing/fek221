@@ -139,6 +139,13 @@ describe('varurader ur uppladdade PDF:er', () => {
     expect(t.lines.map((l) => [l.article, l.description, l.quantity])).toEqual([['A-1', 'Mug', '10 pcs'], ['A-2', 'Total station', '2 pcs'], ['A-3', 'Cup', '10 pcs']])
     expect(t.issues).toEqual([]); expect(t.stated).toMatchObject({ quantity: '22', amount: '1150.00' })
   })
+  it('behåller minustecknet i en summa, hur det än är skrivet', () => {
+    const sum = (...cells: string[]) => place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10.00', '100.00'], [1, ...cells]]).stated.amount
+    for (const x of ['-100.00', '\u2212100.00', '(100.00)', '100.00-', '-USD 100.00', 'USD -100.00', '-$100.00']) {
+      expect(parseNumber(sum('Total', '', '', '', x)), x).toBe(-100); expect(parseNumber(sum(`Total: ${x}`)), `Total: ${x}`).toBe(-100)
+    }
+    for (const x of ['Total: 100.00', 'Total - 100.00', 'Total USD 100.00']) expect(parseNumber(sum(x)), x).toBe(100)
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)

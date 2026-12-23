@@ -68,14 +68,21 @@ const strip = (s: string) => s.replace(new RegExp(`(^|[\\s\\d(])(?:${CUR})(?=$|[
 const isNum = (s: string) => /^-?\s*(?:\d{1,3}(?:\s\d{3})+|\d[\d.,]*)(?:[.,]\d+)?-?$/.test(strip(s).replace(new RegExp(`(?<=[\\d\\s])(?:${UNIT})\\.?\\s*$`, 'i'), '').trim())
 
 /** Beloppet sist i en text, till exempel "Moms 25 % 30 198,13". */
-const tailOf = (s: string) => s.match(new RegExp(`(\\d[\\d\\s.,]*)(?:${CUR})?\\s*$`, 'i'))?.[1].trim()
+const tailOf = (s: string) => s.match(new RegExp(`((?:(?<![\\wåäö])-)?\\d[\\d\\s.,]*)(?:${CUR})?\\s*$`, 'i'))?.[1].trim()
+/** Skriver minustal på ett sätt, även när de står som (100.00), 100.00- eller med ett typografiskt minustecken. */
+function signed(s: string): string {
+  const amount = `(?:(?:${CUR}|[$€£¥])\\s*)?\\d[\\d\\s.,]*[.,]\\d{2}(?:\\s*(?:${CUR}))?`, head = TOTAL.test(s) ? '^(.*?[\\s:])?' : '^()'
+  return s.replace(/(^|[\s:])[\u2212\u2013](?=(?:[A-Z]{3}\s*|[$€£¥]\s*)?\d)/g, '$1-')
+    .replace(new RegExp(`${head}\\(\\s*(${amount})\\s*\\)$`, 'i'), '$1-$2').replace(new RegExp(`${head}(${amount})\\s?[-\\u2212\\u2013]$`, 'i'), '$1-$2')
+    .replace(new RegExp(`(^|[\\s:])-(${CUR})\\s*(?=\\d)`, 'i'), '$1$2 -')
+}
 /** Slår ihop textbitar till celler. Ordmellanrum är ungefär en fjärdedel av teckenhöjden, kolumnmellanrum är bredare. */
 function toRows(items: Item[]): Row[] {
   const parts = items.filter((i) => !i.turned).flatMap((i) => {
     // Vissa program skriver hela raden som en text och fyller ut med blanksteg
     if (!/\S\s{3,}\S/.test(i.str)) return [i]
     const out: Item[] = [], per = i.w / i.str.length
-    for (const m of i.str.matchAll(/\S+(?:\s{1,2}\S+)*/g)) out.push({ ...i, str: m[0], x: i.x + m.index * per, w: m[0].length * per, from: i })
+    for (const m of i.str.matchAll(/\S+(?:\s{1,2}\S+)*/g)) out.push({ ...i, str: m[0], x: i.x + m.index * per, w: m[0].length * per, from: i.from ?? i })
     return out
   })
   const base = (i: Item) => i.y + i.h * 0.76
@@ -283,7 +290,7 @@ function group(entries: Entry[]): { raws: Raw[]; used: Row[]; unsure: string[] }
 
 export function readRows(items: Item[], titleOf?: (text: string) => string | null): TableResult {
   const res: TableResult = { lines: [], issues: [], stated: {}, extra: 0, boxes: {}, used: new Set() }
-  const rows = toRows(items), entries: Entry[] = [], issue = (s: string) => { if (!res.issues.includes(s)) res.issues.push(s) }
+  const rows = toRows(items.map((i) => { const str = signed(i.str); return str === i.str ? i : { ...i, str, from: i.from ?? i } })), entries: Entry[] = [], issue = (s: string) => { if (!res.issues.includes(s)) res.issues.push(s) }
   const take = (r: Row) => r.cells.forEach((c) => c.items.forEach((i) => res.used.add(i.from ?? i)))
   const totals: { sub: boolean; v: Values; cols: Column[] }[] = [], charges: { text: string; amount: string; /** Antal summor som stod före posten. */ after: number }[] = []
   let cols: Column[] | null = null, first: Column[] | null = null, closed = false, prev: Row | null = null, page = 0, sawTable = false
@@ -323,7 +330,7 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
       return /\d/.test(no) && TOTAL.test(of('description')) && (/[a-z]/i.test(no) || isNum(of('quantity')))
     }
     const totalRow = r.cells.some((c) => TOTAL.test(c.text)) && !asGoods(), cells = !totalRow ? r.cells.flatMap((c) => splitCell(c, cols!)) : r.cells.flatMap((c) => TOTAL.test(c.text) ? [c] : splitCell(c, cols!)).flatMap((c) => {
-      const m = TOTAL.test(c.text) ? c.text.match(/^(\D*?)((?:(?:USD|EUR|SEK|GBP|CNY|[$€£¥])\s*)?\d.*)$/i) : null
+      const m = TOTAL.test(c.text) ? c.text.match(/^(\D*?)(-?(?:(?:USD|EUR|SEK|GBP|CNY|[$€£¥])\s*)?-?\d.*)$/i) : null
       if (!m) return TOTAL.test(c.text) ? [] : [c]
       return [{ ...c, text: m[2], x: c.x + ((c.r - c.x) * m[1].length) / c.text.length }]
     }).filter((c) => isNum(c.text))
