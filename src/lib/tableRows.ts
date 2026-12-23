@@ -36,6 +36,10 @@ const CHARGE = /\b(freight|frakt|insurance|försäkring|discount|rabatt|handling
 const CARRIED = /carried (?:forward|over)|brought forward|^\(?continued|^fortsättning|^att transportera|^transport(?:eras|erat)?\b(?=[\s\d.,]*$)|^(?:page|sida) \d+|^\d+\s*(?:\/|of|av)\s*\d+$/i
 /** "Total freight" och "Summa moms" är summan av en avgift. "Total incl. VAT" är dokumentets summa. */
 const CHARGE_TOTAL = new RegExp(`^(?:(?:sub[\\s-]*)?total(?:t|s)?|summa|sum)\\s*(?:amount\\s*)?(?:of\\s*|for\\s*|av\\s*)?:?\\s*${CHARGE.source}`, 'i')
+/** Vilka slags avgifter en text nämner. En allmän avgift kan täcka alla utom moms. */
+const CHARGE_TYPES: [string, RegExp][] = [['frakt', /\b(?:freight|frakt|shipping|postage|porto)\b/i], ['försäkring', /\b(?:insurance|försäkring)/i], ['rabatt', /\b(?:discount|rabatt)\b/i], ['hantering', /\bhandling\b/i], ['emballage', /\bpacking\b/i], ['moms', /\b(?:vat|moms)\b/i], ['handpenning', /\b(?:deposit|förskott)\b/i]]
+const chargeTypes = (s: string) => CHARGE_TYPES.filter(([, re]) => re.test(s)).map(([k]) => k)
+const covers = (sum: string, item: string) => { const a = chargeTypes(sum), b = chargeTypes(item); return a.length ? b.length > 0 && b.every((k) => a.includes(k)) : !b.includes('moms') }
 const END = /^(?:bank|iban|swift|bic|payment|betalning|terms|remarks?|notes?|anmärkning|signature|signed|authori[sz]ed|we (?:hereby|certify)|the exporter|say\b|amount in words|country of origin of|beneficiary)/i
 
 /** Avgör vad en kolumnrubrik avser. Ordningen spelar roll: "Total qty" är ett antal, inte ett belopp. */
@@ -476,8 +480,8 @@ export function readRows(items: Item[], titleOf?: (text: string) => string | nul
   const value = (c: { amount: string }) => { const n = read(c.amount.replace('-', '')); return n === null ? null : c.amount.includes('-') ? -n : n }
   for (const [i, c] of charges.entries()) {
     const n = value(c)
-    // Summan av avgifter som redan är lästa var för sig räknas inte en gång till
-    if (c.sum && n !== null) { let s = 0; if (charges.slice(0, i).reverse().some((x) => { s += value(x) ?? 0; return near(s, n) })) continue }
+    // Summan av avgifter av samma slag, som redan är lästa var för sig, räknas inte en gång till
+    if (c.sum && n !== null) { const same = charges.slice(0, i).filter((x) => covers(c.text, x.text)); if (same.length && near(same.reduce((s, x) => s + (value(x) ?? 0), 0), n)) continue }
     if (n === null || /^(?:varav|of which|including|inklusive)\b/i.test(c.text)) continue
     if (c.after <= until) res.extra += n
     else if (end!.sub || !/\b(?:vat|moms)\b/i.test(c.text)) issue(`${c.text} (${c.amount}) står efter summan ${end!.v.amount} och är inte medräknad. Kontrollera totalbeloppet.`)
