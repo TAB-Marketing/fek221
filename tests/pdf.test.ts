@@ -207,6 +207,17 @@ describe('varurader ur uppladdade PDF:er', () => {
     save(1250, false); expect(now().reading).toMatchObject({ issues, confirmed: false }); expect(rader([now()])).toBeDefined()
     save(1.25, true); expect(parseNumber(now().fields.total)).toBe(101.25); expect(now().reading).toMatchObject({ issues: [], extra: 1.25 }); expect(rader([now()])).toBeUndefined()
   })
+  it('varnar när räkningen går ihop på två sätt', () => {
+    const run = (price: string, amount: string) => place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', price, amount], [1, 'Total quantity', '', '10', '', '']]).issues.join()
+    expect(run('1.250', '12.500')).toContain('1.250 kan läsas både'); expect(run('1.250', '12500')).toBe(''); expect(run('1.250', '12.50')).toBe('')
+  })
+  it('varnar för tal som saknas i en rad även efter att uppgifterna har sparats', () => {
+    const l = (article: string, amount: string) => ({ article, description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10.00', netWeight: '', amount }), was = ['Rad 2 (A-2): beloppet kunde inte läsas.']
+    const once = openIssues(was, [l('A-1', '100.00'), l('A-2', '')], true)
+    expect(once).toEqual(['Rad 2 (A-2): beloppet saknas.']); expect(openIssues(once, [l('A-1', '100.00'), l('A-2', '')], true)).toEqual(once)
+    expect(openIssues(once, [l('A-2', '')], true)).toEqual(['Rad 1 (A-2): beloppet saknas.'])
+    expect(openIssues(once, [l('A-1', '100.00'), l('A-2', '50.00')], true)).toEqual([])
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)
