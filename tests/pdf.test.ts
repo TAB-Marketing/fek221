@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DocRecord, Product } from '@/data/types'
-import { activeDocs, buildDocs, LINE_FIELDS, patchDoc, refreshTotals, reviewDocuments } from '@/engine/documents'
+import { activeDocs, buildDocs, LINE_FIELDS, openIssues, patchDoc, refreshTotals, reviewDocuments } from '@/engine/documents'
 import { interpret, readPdf, type Extracted } from '@/lib/extract'
 import { parseNumber } from '@/lib/format'
 import { documentPdf } from '@/lib/pdf'
@@ -197,6 +197,15 @@ describe('varurader ur uppladdade PDF:er', () => {
     expect(run('1.250', 'Total quantity', '', '10', '', '').join()).toContain('Freight: 1.250 kan läsas både')
     expect(run('1.250', 'Total', '', '', '', '1350')).toEqual([])
     expect(run('1250', 'Total quantity', '', '10', '', '')).toEqual([])
+  })
+  it('behåller varningen för en osäker avgift tills någon har skrivit beloppet', () => {
+    const lines = [{ article: 'A-1', description: 'Mug', hsCode: '', origin: '', quantity: '10 pcs', unitPrice: '10', netWeight: '', amount: '100' }], issues = ['Freight: 1.250 kan läsas både som decimaltal och som tusental.']
+    const d = { ...asDoc({ type: 'invoice', fields: { quantity: '10 pcs', unitPrice: '10', total: '1,350.00' }, boxes: {}, text: '', draft: false, lines, reading: { issues, extra: 1250, derived: ['total'] } }), id: 'x3' }
+    const st = useStore.getState(), now = () => useStore.getState().docsOf('egna-avgift')[0]
+    const save = (extra: number, confirmed: boolean) => { const r = refreshTotals(now().fields, now(), lines, extra); st.updateDocFields('egna-avgift', 'x3', r.fields, 'invoice', lines, openIssues(now().reading!.issues, lines, confirmed), r.derived, extra) }
+    st.addDocs('egna-avgift', [d])
+    save(1250, false); expect(now().reading).toMatchObject({ issues, confirmed: false }); expect(rader([now()])).toBeDefined()
+    save(1.25, true); expect(parseNumber(now().fields.total)).toBe(101.25); expect(now().reading).toMatchObject({ issues: [], extra: 1.25 }); expect(rader([now()])).toBeUndefined()
   })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)

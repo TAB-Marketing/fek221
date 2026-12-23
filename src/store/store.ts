@@ -107,7 +107,7 @@ interface Actions {
   setReview: (p: Partial<ReviewSession>) => void
   openReview: (id: string) => void
   addDocs: (id: string, docs: DocRecord[]) => void
-  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType, lines?: DocLine[], open?: string[], derived?: FieldKey[]) => void
+  updateDocFields: (shipmentId: string, docId: string, fields: DocRecord['fields'], type?: DocType, lines?: DocLine[], open?: string[], derived?: FieldKey[], extra?: number) => void
   removeDoc: (shipmentId: string, docId: string) => void
   loadDemoDocs: () => void
   loadCorrected: () => void
@@ -382,7 +382,7 @@ export const useStore = create<State>()((set, get) => {
       }
     },
     addDocs: (id, docs) => { set({ docs: { ...get().docs, [id]: [...get().docsOf(id), ...docs] } }); get().setReview({ phase: 'idle', selected: null }) },
-    updateDocFields: (sid, docId, fields, type, lines, open = [], derived = []) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type, ...(lines ? { lines: lines.length ? lines : undefined, reading: { ...d.reading, issues: open, confirmed: !open.length, derived: derived.length ? derived : undefined } } : {}) } : d)) } }),
+    updateDocFields: (sid, docId, fields, type, lines, open = [], derived = [], extra) => set({ docs: { ...get().docs, [sid]: get().docsOf(sid).map((d) => (d.id === docId ? { ...patchDoc(d, fields), fields, type: type ?? d.type, ...(lines ? { lines: lines.length ? lines : undefined, reading: { ...d.reading, issues: open, confirmed: !open.length, derived: derived.length ? derived : undefined, ...(extra === undefined ? {} : { extra: extra || undefined }) } } : {}) } : d)) } }),
     removeDoc: (sid, docId) => { set({ docs: { ...get().docs, [sid]: get().docsOf(sid).filter((d) => d.id !== docId) }, baselines: without(get().baselines, sid) }); get().setReview({ phase: 'idle', selected: null, checks: [] }) },
     loadDemoDocs: () => {
       lock.review++

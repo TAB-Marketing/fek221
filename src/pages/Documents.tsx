@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, D
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Baseline, Check as CheckRow, DocLine, DocRecord, DocType, FieldKey, Finding, Product, Shipment, ShipmentStatus } from '@/data/types'
-import { activeDocs, missingDocs, refreshTotals, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
+import { activeDocs, missingDocs, openIssues, refreshTotals, unsureCharge, shownLines, correctedVersion, creatable, createdDocs, DEMO_SHIPMENT, DOC, DOC_FIELDS, DOC_TYPES, docLines, docTitle, DRAFT_ONLY, emptyLine, FACT_GROUPS, factProblems, factsFor, FIELD, LINE_FIELDS, LINE_LABEL, locationOf, requiredDocs, totalsOf, unifyPlan, unifyValues, type FactLine, type Facts, type UnifyPlan } from '@/engine/documents'
 import { nowIso } from '@/lib/date'
 import { pdfjs } from '@/lib/extract'
 import { download } from '@/lib/files'
@@ -295,19 +295,22 @@ function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
   const cols = LINE_FIELDS[type], withRows = !!cols && rows.length > 0
   // Med varurader räknas dessa uppgifter ur raderna och behöver inte skrivas två gånger
   const derived = new Set<FieldKey>(withRows ? (['article', 'description', 'hsCode', 'origin', 'unitPrice'] as const).filter((k) => cols.includes(k)) : [])
+  const unsure = unsureCharge(d.reading?.issues ?? []), hasCharge = withRows && cols.includes('amount')
+  const [charge, setCharge] = useState(unsure || !d.reading?.extra ? '' : plain(d.reading.extra))
   const setCell = (i: number, k: keyof DocLine, v: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   const save = () => {
     if (!s.guard('dokument')) return
     const lines = withRows ? rows.filter((r) => cols.some((k) => r[k].trim())).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.trim()])) as unknown as DocLine) : []
     // Ett tal som skrivs in här har ett ensamt komma eller en ensam punkt som decimaltecken
     lines.forEach((l) => { for (const k of ['quantity', 'unitPrice', 'netWeight', 'amount'] as const) { const n = formNumber(l[k]); if (n !== null && n !== parseNumber(l[k]) && !d.lines?.some((o) => o[k] === l[k])) l[k] = `${plain(n)} ${l[k].match(/[a-zåäö]+$/i)?.[0] ?? ''}`.trim() } })
-    // Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt
-    const open = (d.reading?.issues ?? []).filter((x) => { const v = x.match(/(?:: |vikten )([\d.,\s]+)[^:]* kan läsas både/)?.[1].trim(); return !!v && lines.some((l) => [l.quantity, l.unitPrice, l.netWeight, l.amount].some((c) => c.startsWith(v))) })
+    // Ett tomt fält betyder att en osäker avgift inte har bekräftats. Annars gäller det som står där.
+    const typed = formNumber(charge), confirmed = !unsure || typed !== null, extra = typed ?? (unsure ? d.reading?.extra : 0)
+    const open = openIssues(d.reading?.issues ?? [], lines, confirmed)
     const sums = lines.length ? totalsOf(lines, f.currency ?? '') : null, all = { ...f }
     if (sums) for (const k of derived) all[k] = sums[k as 'article'] || f[k]
-    const re = refreshTotals(all, d, lines)
+    const re = refreshTotals(all, d, lines, extra)
     const keep = Object.fromEntries(DOC_FIELDS[type].filter((k) => re.fields[k]?.trim()).map((k) => [k, re.fields[k]!.trim()]))
-    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open, re.derived); s.setReview({ phase: 'idle', selected: null, checks: [] })
+    s.updateDocFields(d.shipmentId, d.id, keep, type, lines, open, re.derived, hasCharge ? extra : undefined); s.setReview({ phase: 'idle', selected: null, checks: [] })
     s.log({ area: 'Dokument', action: 'Utlästa uppgifter kontrollerade', object: d.fileName ?? DOC[type].sv, link: `/dokument?forsandelse=${d.shipmentId}`, after: `${Object.keys(keep).length} uppgifter${lines.length ? `, ${lines.length} varurader` : ''}`, decision: 'Kontrollerad av människa' }); s.toast('Uppgifterna är sparade.'); onClose()
   }
   return (
@@ -317,7 +320,8 @@ function EditFields({ d, onClose }: { d: DocRecord; onClose: () => void }) {
       {cols && <section className="mt-6" data-testid="radredigering"><h3 className="font-semibold">Varurader</h3><p className="text-[13px] text-ink-3">En rad per produkt, som i dokumentet. Skriv tal utan tusentalsavgränsare, till exempel 1250 eller 1,25.</p>
         {d.reading && d.reading.issues.length > 0 && <Notice tone="warn" className="mt-3" title="Kontrollera särskilt"><ul className="list-disc space-y-0.5 pl-4">{d.reading.issues.map((x) => <li key={x}>{x}</li>)}</ul></Notice>}
         {rows.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full border-collapse text-left"><thead><tr className="text-xs text-ink-3">{cols.map((k) => <th key={k} className="pr-2 pb-1 font-medium">{k === 'amount' ? 'Belopp' : k === 'quantity' ? 'Antal' : FIELD[k].sv}</th>)}<th><span className="sr-only">Ta bort</span></th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{cols.map((k) => <td key={k} className={cls('pr-2 pb-2', k === 'description' ? 'min-w-52' : 'min-w-28')}><Input aria-label={`${k === 'amount' ? 'Belopp' : FIELD[k].sv}, rad ${i + 1}`} value={r[k]} onChange={(e) => setCell(i, k, e.target.value)} /></td>)}<td className="pb-2"><IconButton label={`Ta bort rad ${i + 1}`} icon={Trash2} onClick={() => setRows(rows.filter((_, n) => n !== i))} /></td></tr>)}</tbody></table></div>}
-        <Button size="sm" className="mt-2" icon={Plus} onClick={() => setRows([...rows, { ...emptyLine(), amount: '' }])}>Lägg till varurad</Button></section>}
+        <Button size="sm" className="mt-2" icon={Plus} onClick={() => setRows([...rows, { ...emptyLine(), amount: '' }])}>Lägg till varurad</Button>
+        {hasCharge && <div className="mt-4 max-w-sm"><Field label="Frakt, moms och rabatt, sammanlagt" hint={unsure ? `Läst som ${plain(d.reading?.extra ?? 0)}, men talet kan läsas på två sätt. Skriv beloppet för att bekräfta det.` : 'Ingår i totalbeloppet men är inte varor. Skriv rabatt med minustecken.'}>{(id) => <Input id={id} value={charge} onChange={(e) => setCharge(e.target.value)} />}</Field></div>}</section>}
     </Modal>
   )
 }

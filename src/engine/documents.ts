@@ -104,14 +104,26 @@ export function totalsOf(lines: DocLine[], currency = '', /** Frakt, moms och ra
     quantity: `${num(sum('quantity'))} pcs`, netWeight: weight(sum('netWeight')), total: `${money(sum('amount') + extra)} ${currency}`.trim(), unitPrice: lines.length === 1 ? lines[0].unitPrice : 'See line items',
   }
 }
+const TWO_WAYS = /kan läsas både/
+/** Sant när en frakt, moms eller rabatt i dokumentet kan läsas på två sätt. */
+export const unsureCharge = (issues: string[]) => issues.some((x) => TWO_WAYS.test(x) && !x.startsWith('Rad '))
+/** Varningar som står kvar när en människa har sparat uppgifterna. Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt. */
+export function openIssues(issues: string[], lines: DocLine[], chargeConfirmed: boolean): string[] {
+  return issues.filter((x) => {
+    if (!TWO_WAYS.test(x)) return false
+    if (!x.startsWith('Rad ')) return !chargeConfirmed
+    const v = x.match(/(?:: |vikten )([\d.,\s]+)[^:]* kan läsas både/)?.[1].trim()
+    return !!v && lines.some((l) => [l.quantity, l.unitPrice, l.netWeight, l.amount].some((c) => c.startsWith(v)))
+  })
+}
 /**
  * Räknar om de summor som kommer från raderna när en människa har ändrat ett uppladdat dokument. En summa som står
  * i dokumentet, eller som människan har skrivit själv, behålls och räknas inte längre som beräknad.
  */
-export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, lines: DocLine[]): { fields: DocRecord['fields']; derived: FieldKey[] } {
+export function refreshTotals(fields: DocRecord['fields'], before: DocRecord, lines: DocLine[], extra = before.reading?.extra): { fields: DocRecord['fields']; derived: FieldKey[] } {
   const all = { ...fields }, derived: FieldKey[] = []
   if (!lines.length) return { fields: all, derived }
-  const sums = totalsOf(lines, fields.currency ?? '', before.reading?.extra)
+  const sums = totalsOf(lines, fields.currency ?? '', extra)
   for (const [k, l] of [['quantity', 'quantity'], ['netWeight', 'netWeight'], ['total', 'amount']] as const) {
     const untouched = before.reading?.derived?.includes(k) && all[k] === before.fields[k]
     if ((untouched || !all[k]?.trim()) && lines.some((x) => x[l])) { all[k] = sums[k]; derived.push(k) } else if (untouched) delete all[k]
