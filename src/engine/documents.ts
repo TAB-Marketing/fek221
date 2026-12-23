@@ -107,13 +107,20 @@ export function totalsOf(lines: DocLine[], currency = '', /** Frakt, moms och ra
 const TWO_WAYS = /kan läsas både/
 /** Sant när en frakt, moms eller rabatt i dokumentet kan läsas på två sätt. */
 export const unsureCharge = (issues: string[]) => issues.some((x) => TWO_WAYS.test(x) && !x.startsWith('Rad '))
+const ROW_NUMBERS = [['quantity', 'antalet'], ['unitPrice', 'priset'], ['netWeight', 'nettovikten'], ['amount', 'beloppet']] as const
+/** Sant när dokumentets rader anger talet, även om det saknas i någon rad. */
+const usesNumber = (issues: string[], lines: DocLine[], k: keyof DocLine, sv: string) => lines.some((l) => parseNumber(l[k]) !== null) || issues.some((x) => x.startsWith('Rad ') && x.includes(`: ${sv} `))
+/** Kolumner som visas och går att rätta: dokumenttypens egna och de tal som just det här dokumentet anger, till exempel vikt på en faktura. */
+export const rowColumns = (type: DocType, issues: string[], lines: DocLine[]): (keyof DocLine)[] | undefined => {
+  const own = LINE_FIELDS[type]
+  return own && [...own, ...ROW_NUMBERS.filter(([k, sv]) => !own.includes(k) && usesNumber(issues, lines, k, sv)).map(([k]) => k)]
+}
 /** Varningar som står kvar när en människa har sparat uppgifterna. Ett tvetydigt tal som inte har skrivits om är fortfarande tvetydigt. */
 export function openIssues(issues: string[], lines: DocLine[], chargeConfirmed: boolean): string[] {
   // Ett tal som saknas i en rad ger en ofullständig summa, även när någon har sparat utan att fylla i det
-  const missing = ([['quantity', 'antalet'], ['unitPrice', 'priset'], ['netWeight', 'nettovikten'], ['amount', 'beloppet']] as const).flatMap(([k, sv]) => {
-    const used = lines.some((l) => parseNumber(l[k]) !== null) || issues.some((x) => x.startsWith('Rad ') && x.includes(`: ${sv} `))
-    return used ? lines.flatMap((l, i) => (parseNumber(l[k]) === null ? [`Rad ${i + 1} (${l.article || l.description.slice(0, 30) || 'utan namn'}): ${sv} saknas.`] : [])) : []
-  })
+  const missing = ROW_NUMBERS.flatMap(([k, sv]) => (
+    usesNumber(issues, lines, k, sv) ? lines.flatMap((l, i) => (parseNumber(l[k]) === null ? [`Rad ${i + 1} (${l.article || l.description.slice(0, 30) || 'utan namn'}): ${sv} saknas.`] : [])) : []
+  ))
   return [...issues.filter((x) => {
     if (!TWO_WAYS.test(x)) return false
     if (!x.startsWith('Rad ')) return !chargeConfirmed
