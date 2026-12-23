@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { TARIFF, tariff } from '@/data/nomenclature'
 import { codeExists, covers, originMeasures, rateFor, TARIFF_DATA, type TariffData } from '@/data/tulldata'
+import { classify, profile } from '@/engine/classify'
 import { rateLabel } from '@/lib/rate'
 import { fileDate, readDuties, readNomenclature, readSheet, toIso } from '../scripts/tulldata/taric'
 
@@ -28,7 +29,7 @@ const xlsx = (rows: string[][]) => {
 const data: TariffData = {
   source: { name: 'Test', url: '', file: 'test.xlsx', fileDate: '2026-12-01', imported: '2026-12-23', nomenclature: { file: 'n.xlsx', fileDate: null } },
   measures: readDuties(readSheet(xlsx(ROWS))),
-  codes: readNomenclature([['Goods code', 'Start date'], ['9401390000 80', '01-01-2022', '', 'EN', '6', '- -', 'Other'], ['9617000000 80', '01-01-1972', '31-12-2026', 'EN', '4', '-', 'Vacuum flasks'], ['9401390000 10', '01-01-2022', '', 'EN', '6', '', 'Rubrikrad']]),
+  codes: readNomenclature([['Goods code', 'Start date'], ['9401390000 80', '01-01-2022', '', 'EN', '6', '- -', 'Other'], ['9617000000 80', '01-01-1972', '31-12-2026', 'EN', '4', '-', 'Vacuum flasks'], ['9405423990 80', '01-01-2022', '', 'EN', '10', '- - -', 'Other'], ['9401390000 10', '01-01-2022', '', 'EN', '6', '', 'Rubrikrad']]),
 }
 
 describe('tulldata med källa', () => {
@@ -55,7 +56,15 @@ describe('tulldata med källa', () => {
   it('kontrollerar att koden finns på datumet', () => {
     expect(codeExists('94013900', '2027-01-01', data)).toBe(true)
     expect(codeExists('96170000', '2027-01-01', data)).toBe(false)
+    expect(codeExists('94054239', '2026-12-22', data)).toBe(true)
+    expect(codeExists('9405423910', '2026-12-22', data)).toBe(false)
     expect(codeExists('94013900', '2026-12-22', { ...data, source: { ...data.source!, nomenclature: null } })).toBeNull()
+  })
+  it('ger klassificeringen satsen för det TARIC-nummer som föreslås', () => {
+    const before = { ...TARIFF_DATA }, led = profile('led')!
+    Object.assign(TARIFF_DATA, data)
+    try { expect(classify(led, led.preset, { direction: 'Import', origin: 'CN', from: 'CN', to: 'SE' })).toMatchObject({ taric: '9405423990', duty: 2 }) }
+    finally { Object.assign(TARIFF_DATA, before) }
   })
   it('stoppar fel fil och okända datum', () => {
     expect(() => readDuties([HEAD, ['a', 'b'], ['c']])).toThrow(/Duties Import/)

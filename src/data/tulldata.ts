@@ -54,5 +54,6 @@ export function originMeasures(code: string, origin: string | null, on = DEMO_TO
 /** Finns koden i den officiella nomenklaturen det här datumet? `null` när nomenklaturfilen inte är inläst. */
 export function codeExists(code: string, on = DEMO_TODAY, data = TARIFF_DATA): boolean | null {
   if (!data.source?.nomenclature) return null
-  return (data.codes[code.padEnd(10, '0')] ?? []).some((x) => inForce(x.start, x.end, on))
+  // Ett KN-nummer finns om det självt eller något av dess TARIC-nummer gäller
+  return Object.entries(data.codes).some(([c, xs]) => (code.length === 8 ? c.startsWith(code) : c === code) && xs.some((x) => inForce(x.start, x.end, on)))
 }

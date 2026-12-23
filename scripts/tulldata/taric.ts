@@ -64,15 +64,15 @@ export function readDuties(rows: Iterable<string[]>, codes = wantedCodes()): Mea
   if (!out.some((m) => m[4] === '103')) throw new Error('Ingen vanlig tullsats (åtgärdstyp 103) hittades för registrets koder.')
   return out
 }
-/** Kolumner enligt samma dokument, avsnitt 6.2. Bara rader med produktlinje 80 går att deklarera. */
+/** Kolumner enligt samma dokument, avsnitt 6.2. Andra produktlinjer än 80 är bara mellanrubriker. Alla TARIC-nummer under registrets KN-nummer behålls. */
 export function readNomenclature(rows: Iterable<string[]>, codes = wantedCodes()): TariffData['codes'] {
-  const out: TariffData['codes'] = {}, want = new Set(codes.flatMap((c) => [c.padEnd(10, '0'), c.slice(0, 8).padEnd(10, '0')]))
+  const out: TariffData['codes'] = {}, want = new Set(codes.map((c) => c.slice(0, 8)))
   let good = 0
   for (const r of rows) {
     const g = goods(r[0])
     if (!g) continue
     good++
-    if ((g[2] && g[2] !== '80') || !want.has(g[1])) continue
+    if ((g[2] && g[2] !== '80') || !want.has(g[1].slice(0, 8))) continue
     ;(out[g[1]] ??= []).push({ start: toIso(r[1])!, end: toIso(r[2]), text: r[6] ?? '' })
   }
   if (!good) throw new Error('Filen ser inte ut som en Nomenclature-fil.')
