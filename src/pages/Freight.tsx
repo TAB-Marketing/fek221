@@ -2,7 +2,7 @@ import { Check, CircleAlert, FileSearch, FileText, LoaderCircle, Truck } from 'l
 import { useMemo, useState } from 'react'
 import type { DocType, FreightBooking, Product, Shipment } from '@/data/types'
 import { activeDocs, missingDocs, requiredDocs } from '@/engine/documents'
-import { activeBooking, bookingBlockers, bookingDrift, bookingRequest, formErrors, formFor, type FreightForm, goodsFrom, mayHaveBattery, MODE_DATE, termOf } from '@/engine/freight'
+import { activeBooking, bookingBlockers, bookingDrift, bookingRequest, formErrors, formFor, type FreightForm, goodsFrom, mayHaveBattery, MODE_DATE, packagesText, termOf } from '@/engine/freight'
 import { DEMO_TODAY } from '@/lib/date'
 import { date, dateTime, num, num1 } from '@/lib/format'
 import { freight } from '@/services/freight'
@@ -59,7 +59,7 @@ function BookingForm({ x, products, last }: { x: Shipment; products: Product[]; 
     </div>
   )
 }
-const Goods = ({ g }: { g: FreightBooking['request']['goods'] }) => <div className="mb-3"><Dl cols={2} rows={[['Kollin', `${num(g.packages)} ${g.packageType === 'pallets' ? 'pallar' : g.packageType === 'cartons' ? 'kartonger' : 'kollin'}`], ['Bruttovikt', `${Number.isInteger(g.grossKg) ? num(g.grossKg) : num1(g.grossKg)} kg`], ['Varukod', g.hsCodes.join(', ')], ['Dokument', <span key="d" className="inline-flex items-start gap-1.5"><FileText size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />{[g.invoiceNo, g.packingListNo].filter(Boolean).join(', ')}</span>]]} /><div className="mt-3"><Dl cols={1} rows={[['Varubeskrivning', g.description]]} /></div></div>
+const Goods = ({ g }: { g: FreightBooking['request']['goods'] }) => <div className="mb-3"><Dl cols={2} rows={[['Kollin', packagesText(g)], ['Bruttovikt', `${Number.isInteger(g.grossKg) ? num(g.grossKg) : num1(g.grossKg)} kg`], ['Varukod', g.hsCodes.join(', ')], ['Dokument', <span key="d" className="inline-flex items-start gap-1.5"><FileText size={14} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />{[g.invoiceNo, g.packingListNo].filter(Boolean).join(', ')}</span>]]} /><div className="mt-3"><Dl cols={1} rows={[['Varubeskrivning', g.description]]} /></div></div>
 
 function Booked({ b, x, drift, waiting }: { b: FreightBooking; x: Shipment; waiting: DocType[]; drift: ReturnType<typeof bookingDrift> }) {
   const s = useStore(), [ask, setAsk] = useState(false), r = b.request, gone = x.status === 'Under transport' || x.status === 'Levererad'

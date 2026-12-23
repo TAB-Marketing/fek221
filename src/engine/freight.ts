@@ -97,12 +97,13 @@ export function bookingRequest(s: Shipment, docs: DocRecord[], f: FreightForm): 
   }
 }
 
+export const packagesText = (g: BookingRequest['goods']) => `${num(g.packages)} ${{ pallets: 'pallar', cartons: 'kartonger', packages: 'kollin' }[g.packageType] ?? g.packageType}`
 export const activeBooking = (bs?: FreightBooking[]) => bs?.find((b) => b.status === 'Bokad')
 /** Skillnader mellan det som bokades och det som dokumenten anger nu. */
 export function bookingDrift(b: FreightBooking, s: Shipment, docs: DocRecord[]): { label: string; booked: string; now: string }[] {
   const a = b.request, g = goodsFrom(docs)
   const rows: [string, string, string][] = [
-    ['Antal kollin', num(a.goods.packages), num(g.packages)], ['Bruttovikt', `${a.goods.grossKg} kg`, `${g.grossKg} kg`], ['Varukod', a.goods.hsCodes.join(', '), g.hsCodes.join(', ')],
+    ['Antal kollin', packagesText(a.goods), packagesText(g)], ['Bruttovikt', `${a.goods.grossKg} kg`, `${g.grossKg} kg`], ['Varukod', a.goods.hsCodes.join(', '), g.hsCodes.join(', ')],
     ['Varubeskrivning', a.goods.description, g.description], ['Leveransvillkor', a.incoterm, termOf(s, docs)],
   ]
   return [...rows.filter(([, x, y]) => x !== y).map(([label, booked, now]) => ({ label, booked: booked || 'Saknas', now: now || 'Saknas' })), ...partyDrift(s, docs)]
