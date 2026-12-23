@@ -178,6 +178,19 @@ describe('varurader ur uppladdade PDF:er', () => {
     expect(fixed.lines![0].amount).toBe('100.00'); expect(rader([fixed])).toBeUndefined()
     expect(reviewDocuments({ docs: [fixed], products: [], required: [] }).findings.some((x) => x.code === 'BELOPP')).toBe(false)
   })
+  it('använder enheten i summans egen etikett', () => {
+    const run = (...foot: string[][]) => place([[1, 'Item No', 'Description', 'Qty', 'Net weight (kg)'], [1, 'A-1', 'Mug', '10', '10'], ...foot.map((r) => [1, ...r])])
+    for (const r of [['Total net weight (lbs)', '', '', '10'], ['Total net weight (lbs): 10']]) { const t = run(r); expect(t.stated.netWeight).toBeUndefined(); expect(t.issues.join()).toContain('annan enhet än kilo') }
+    const q = run(['Total quantity (doz)', '', '10', '']); expect(q.stated.quantity).toBeUndefined(); expect(q.issues.join()).toContain('annan enhet än styck')
+    for (const r of [['Total net weight (kg)', '', '', '10'], ['Total', '', '10', '10'], ['Total net weight', '', '', '10']]) { const t = run(r); expect(t.stated.netWeight).toBe('10'); expect(t.issues).toEqual([]) }
+    const both = run(['Total net weight (kg): 10'], ['Total net weight (lbs): 22']); expect(both.stated.netWeight).toBe('10'); expect(both.issues).toEqual([])
+  })
+  it('räknar inte in moms som redan ingår i priserna', () => {
+    const run = (label: string, total: string, name = 'Grand total') => { const t = place([[1, 'Item No', 'Description', 'Qty', 'Unit price', 'Amount'], [1, 'A-1', 'Mug', '10', '10.00', '100.00'], [1, '', label, '', '', '20.00'], [1, name, '', '', '', total]]); return [t.extra, t.stated.amount] }
+    for (const x of ['VAT included', 'VAT (included)', 'VAT 25% incl.', 'Moms ingår', 'Varav moms', 'Moms (inkl.)']) expect(run(x, '100.00'), x).toEqual([0, '100.00'])
+    for (const x of ['VAT', 'VAT not included', 'Freight incl. insurance']) expect(run(x, '120.00'), x).toEqual([20, '120.00'])
+    expect(run('VAT', '120.00', 'Total VAT included')).toEqual([20, '120.00'])
+  })
   it('tolkar rubriker och tal', () => {
     for (const [t, k] of [['Total qty', 'quantity'], ['QTY/CTN', 'other'], ['Total price', 'amount'], ['Unit Price (USD)', 'unitPrice'], ['N.W. (KGS)', 'netWeight'], ['Unit weight', 'other'], ['Commodity code', 'hsCode'], ['Antal kolli', 'packages'], ['Artikelnr', 'article'], ['Item description', 'description']]) expect(columnKind(t), t).toBe(k)
     expect(readNumber('1.234', '.')).toBe(1.234); expect(readNumber('1.234', ',')).toBe(1234); expect(readNumber('USD 12,500.00', '.')).toBe(12500); expect(parseNumber(plain(1.234))).toBe(1.234)
