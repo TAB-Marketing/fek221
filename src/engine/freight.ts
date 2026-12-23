@@ -29,6 +29,10 @@ export function bookingBlockers(s: Shipment, docs: DocRecord[], products: Produc
     const g = goodsFrom(docs)
     if (!(g.grossKg > 0)) out.push({ title: 'Bruttovikten saknas', text: 'Ange den i packlistan.', review: true })
     if (!(g.packages > 0)) out.push({ title: 'Antal kollin saknas', text: 'Ange det i packlistan.', review: true })
+    if (!g.description.trim()) out.push({ title: 'Varubeskrivningen saknas', text: 'Ange den i fakturan.', review: true })
+    if (!g.hsCodes.length) out.push({ title: 'Varukoden saknas', text: 'Ange den i fakturan.', review: true })
+    const wrong = partyDrift(s, act)
+    if (wrong.length) out.push({ title: 'Parterna stämmer inte med försändelsen', text: `${wrong.map((w) => `${w.label}: dokumenten anger ${w.now}, försändelsen har ${w.booked}`).join('. ')}. Rätta dokumenten eller skapa en försändelse med rätt parter.`, review: true })
   }
   if (!s.reviewed) out.push({ title: 'Dokumenten är inte granskade', text: 'Granska dem först, så att transportören får rätt uppgifter.', review: true })
   else if (s.recheck) out.push({ title: 'Ny kontroll krävs', text: `${s.recheck}. Granska dokumenten igen.`, review: true })
@@ -38,6 +42,16 @@ export function bookingBlockers(s: Shipment, docs: DocRecord[], products: Produc
   const bad = findings.filter((f) => (f.severity === 'Kritiskt fel' || BOOKING_CODES.includes(f.code)) && !settled.has(f.id))
   if (bad.length) out.push({ title: bad.length === 1 ? 'Ett fel i dokumenten stoppar bokningen' : `${bad.length} fel i dokumenten stoppar bokningen`, text: `${bad.map((f) => f.title).join('. ')}.`, review: true })
   return out
+}
+
+const plain = (x: string) => x.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Parter i fakturan och packlistan som inte är försändelsens parter. Dokumenten skriver namn, ort och land i samma fält. */
+function partyDrift(s: Shipment, docs: DocRecord[]) {
+  const own = activeDocs(docs).filter((d) => d.type === 'invoice' || d.type === 'packing')
+  return ([['Säljare', 'seller', seller(s).name], ['Köpare', 'buyer', party(s.customerId).name]] as const).flatMap(([label, k, name]) => {
+    const odd = own.find((d) => !`${plain(d.fields[k] ?? '')} `.startsWith(`${plain(name)} `))
+    return odd ? [{ label, booked: name, now: odd.fields[k]?.trim() || 'ingen uppgift' }] : []
+  })
 }
 
 /** Godsuppgifter ur de gällande dokumenten. Packlistan går före fakturan för vikt och kollin. */
@@ -91,6 +105,6 @@ export function bookingDrift(b: FreightBooking, s: Shipment, docs: DocRecord[]):
     ['Antal kollin', num(a.goods.packages), num(g.packages)], ['Bruttovikt', `${a.goods.grossKg} kg`, `${g.grossKg} kg`], ['Varukod', a.goods.hsCodes.join(', '), g.hsCodes.join(', ')],
     ['Varubeskrivning', a.goods.description, g.description], ['Leveransvillkor', a.incoterm, termOf(s, docs)],
   ]
-  return rows.filter(([, x, y]) => x !== y).map(([label, booked, now]) => ({ label, booked: booked || 'Saknas', now: now || 'Saknas' }))
+  return [...rows.filter(([, x, y]) => x !== y).map(([label, booked, now]) => ({ label, booked: booked || 'Saknas', now: now || 'Saknas' })), ...partyDrift(s, docs)]
 }
 export const MODE_DATE: Record<Mode, string> = { Sjöfrakt: 'Önskad avgång', Flygfrakt: 'Önskad hämtning', Vägtransport: 'Önskad hämtning', Järnväg: 'Önskad hämtning' }

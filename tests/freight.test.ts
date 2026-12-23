@@ -51,6 +51,19 @@ describe('fraktbokning', () => {
     expect(await p).toBe(false)
     expect(s().bookings[DEMO_SHIPMENT]).toBeUndefined()
   })
+  it('stoppas av andra parter, saknad varukod och saknad varubeskrivning', async () => {
+    await ready()
+    const docs = s().docsOf(DEMO_SHIPMENT)
+    const titles = (fields: object) => bookingBlockers(ship(), docs.map((d) => ({ ...d, fields: { ...d.fields, ...fields } })), s().linesOf(ship())).map((b) => b.title)
+    expect(titles({ buyer: 'Annat Bolag AB, Malmö, Sweden' })).toContain('Parterna stämmer inte med försändelsen')
+    expect(titles({ seller: '' })).toContain('Parterna stämmer inte med försändelsen')
+    expect(titles({ hsCode: '' })).toContain('Varukoden saknas')
+    expect(titles({ description: '' })).toContain('Varubeskrivningen saknas')
+    expect(titles({ buyer: 'NORDIC TRADE AB, Göteborg' })).toEqual([])
+    await s().bookFreight(DEMO_SHIPMENT, form())
+    const b = activeBooking(s().bookings[DEMO_SHIPMENT])!
+    expect(bookingDrift(b, ship(), docs.map((d) => ({ ...d, fields: { ...d.fields, buyer: 'Annat Bolag AB' } }))).map((d) => d.label)).toEqual(['Köpare'])
+  })
   it('följer leveransvillkoret', () => {
     const x = ship()
     expect(weBook(x, 'FOB')).toBe(true)
