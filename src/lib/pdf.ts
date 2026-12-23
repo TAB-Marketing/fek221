@@ -5,6 +5,7 @@ import type { DocRecord } from '@/data/types'
 import { RULE_VERSION } from '@/data/nomenclature'
 import { DEMO_TODAY } from './date'
 import { code, date, duty } from './format'
+import { rateLabel } from './rate'
 
 const load = async () => new (await import('jspdf')).jsPDF({ unit: 'mm', format: 'a4' })
 // Standardfonterna i PDF klarar Latin-1. Hårda mellanslag och typografiska tecken byts ut.
@@ -87,7 +88,7 @@ export async function classificationPdf(x: { name: string; image?: string; origi
   const img = x.image ? await toPng(x.image) : null
   if (img) d.addImage(img, 'JPEG', 144, 16, 48, 48)
   row('Produkt', x.name); row('Riktning', x.direction); row('Ursprung', x.origin); row('Sträcka', `${x.from} till ${x.to}`)
-  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Indikativ tullsats', duty(r.duty)); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
+  row('Varukod', x.override ? `${code(x.override.code)} (manuellt vald)` : code(r.taric ?? r.code)); row('HS / KN', `${code(r.hs)} / ${code(r.kn)}`); row('TARIC', r.taric ? code(r.taric) : 'Fastställs i Tulltaxan'); row('Tullsats', `${duty(r.duty)} (${rateLabel(x.override?.code ?? r.taric ?? r.code)})`); row('Säkerhet', `${r.confidence} % (demoläge)`); row('Intern status', x.approved ?? 'Ej godkänd')
   if (x.override) { h('Motivering till manuell ändring'); p(x.override.reason || 'Ingen motivering angiven.') }
   h('Motivering till förslaget'); r.reasons.forEach((s) => p(`- ${s}`))
   if (r.specialist) { h('Kräver mänsklig bedömning'); p(r.specialist) }

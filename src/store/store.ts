@@ -631,7 +631,7 @@ export const useStore = create<State>()((set, get) => {
       if (n === 3) { drop((p) => p.source !== 'Dynamics 365'); set({ integrations: get().integrations.map((i) => (i.id === 'd365' ? { ...i, state: 'Tillgänglig i demo', history: [], mapping: undefined, selected: undefined } : i)), registryScan: { phase: 'idle', progress: 0, total: 0, found: {}, scope: 'erp' }, tasks: get().tasks.filter((t) => !(t.auto && t.title.includes('importerade'))) }) }
       if (n === 4) {
         const ids = get().products.filter((p) => p.family === 'led-arbetslampa' && p.source === 'Register').map((p) => p.id)
-        get().patchProducts(ids, (p) => ({ ...p, code: '94054239', duty: 2.7, suggested: null, status: 'Verifierad', reason: 'Kod, material och ursprung kontrollerade', regulationId: undefined, erpSynced: true }))
+        get().patchProducts(ids, (p) => ({ ...p, code: '94054239', duty: tariff('94054239')?.duty ?? null, suggested: null, status: 'Verifierad', reason: 'Kod, material och ursprung kontrollerade', regulationId: undefined, erpSynced: true }))
         const original = generateShipments(get().products.filter((p) => /^P\d/.test(p.id)))
         const hit = new Set(ids)
         set({ regs: get().regs.map((r) => (r.id === SCENARIO_REG ? { ...structuredClone(REGULATIONS[0]) } : r)), notifications: get().notifications.filter((x) => !x.to.includes(SCENARIO_REG)), tasks: get().tasks.filter((t) => t.ref?.id !== SCENARIO_REG), shipments: get().shipments.map((s) => (s.lines.some((l) => hit.has(l.productId)) ? original.find((o) => o.id === s.id) ?? s : s)) })
@@ -665,8 +665,11 @@ export const useStore = create<State>()((set, get) => {
       try {
         const x = await idbGet<Saved>(KEY)
         if (x) {
-          const base = get().products, map = new Map(x.products.map((p) => [p.id, p]))
-          const products = [...x.products.filter((p) => !get().index.has(p.id)), ...base.map((p) => map.get(p.id) ?? p)]
+          const base = get().products, map = new Map<string, Product>()
+          // Tullsatsen läses om, så att sparade produkter får satsen ur den tulldata som följer med appen
+          const saved = x.products.map((p) => (p.code ? { ...p, duty: tariff(p.code)?.duty ?? null } : p))
+          for (const p of saved) map.set(p.id, p)
+          const products = [...saved.filter((p) => !get().index.has(p.id)), ...base.map((p) => map.get(p.id) ?? p)]
           const { products: _p, ...rest } = x
           setDisplayCurrency(x.settings.currency)
           set({ ...rest, products, index: new Map(products.map((p, i) => [p.id, i])), counts: countProducts(products), dirty: new Set(map.keys()) })

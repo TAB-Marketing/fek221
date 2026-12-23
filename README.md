@@ -2,7 +2,7 @@
 
 Interaktiv produktdemo av en SaaS-plattform för tullklassificering och granskning av handelsdokument. Allt körs i webbläsaren. Det finns ingen backend, ingen inloggning och ingen API-nyckel, och ingen data skickas ut.
 
-> Demonstration. Företag, produkter, försändelser och de flesta regeländringar är påhittade. AI-svaren är simulerade med fasta regler. Tullsatser är indikativa och ska kontrolleras i Tulltaxan. ClearPort är ett beslutsstöd och ersätter inte Tullverket eller ett tullombud.
+> Demonstration. Företag, produkter, försändelser och de flesta regeländringar är påhittade. AI-svaren är simulerade med fasta regler. Tullsatser är märkta med källa, eller som ej verifierade, och ska kontrolleras i Tulltaxan. ClearPort är ett beslutsstöd och ersätter inte Tullverket eller ett tullombud.
 
 ## Kom igång
 
@@ -68,7 +68,10 @@ Formuläret stoppar sammanslagna rader, dubbletter, saknade uppgifter och orimli
 rad för rad mot försändelsen och produktregistret (`RADER` i `reviewDocuments`), även för dokument som kommer utifrån.
 
 Handelsfaktura och packlista skapas som dokument. Konossement, CMR-fraktsedel och ursprungsintyg utfärdas av andra,
-så för dem skapas bara ett underlag som är märkt DRAFT. Granskningen finns kvar för dokument som kommer utifrån.
+så de går inte att skapa. Raden för det saknade dokumentet har i stället knappen "Begär dokumentet", som ger ett
+färdigt meddelande med samma uppgifter som fakturan och packlistan. Vid import går det till leverantören, vid export
+till rederiet, transportören eller handelskammaren (`requestFor`). ClearPort skickar inget själv: texten kopieras
+eller öppnas i användarens e-post. Granskningen finns kvar för dokument som kommer utifrån.
 Logiken ligger i `docsFromFacts` och `factsFor` i `src/engine/documents.ts`.
 
 ## Varurader ur uppladdade PDF:er
@@ -118,6 +121,26 @@ Det ger 10 338 kr per månad och 124 060 kr per år efter licens. Planerna är S
 | Säkerhetsnivå | Satt för hand per utfall. Inte uppmätt träffsäkerhet. |
 | ERP, frakt och tulldatabaser | Simulerade. Synkroniseringen till Dynamics 365 uppdaterar det lokala registret och registreras bara en gång. |
 | Produktbilder | Renderade i 3D med `scripts/produktbilder/render.py`. |
+
+## Tulldata med källa och datum
+
+Tullsatserna kommer från kommissionens TARIC-filer för december 2026, publicerade 4 december. Appen visar sats, rättsakt och giltighetsdatum.
+Saknas filen används värdena i `src/data/nomenclature.ts`, och de märks då **Sats ej verifierad**. Så uppdateras datan:
+
+1. Ladda ner `Duties Import 01-99.xlsx` och gärna `Nomenclature EN.xlsx` från [TARIC-mappen på CIRCABC](https://circabc.europa.eu/w/browse/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b).
+2. Ladda också ner `Geographical areas composition.xlsx` och `Measure exclusions.xlsx`. De behövs för förmåner som gäller landgrupper, till exempel GSP. Utan undantagen skulle Indien visas som berättigat till GSP för varor där landet är undantaget.
+3. Kör `npm run tulldata -- "Duties Import 01-99.xlsx" "Nomenclature EN.xlsx" "Geographical areas composition.xlsx" "Measure exclusions.xlsx"`.
+4. Kör `npm test`, granska ändringen i `src/data/tulldata.json` och bygg om.
+
+Bara registrets koder sparas, så den fristående filen fungerar utan internet. Demons datum avgör vilken sats som gäller.
+Filen uppdateras inte av sig själv. Filen gäller KN 2026, så läs in en ny efter 1 januari 2027. Appen visar när ursprungslandet kan ha rätt till lägre tull, men alltid som en möjlighet som normalt kräver ursprungsbevis. Kvoter, tullbefrielser,
+importkontroller samt avgifterna för lågvärdesförsändelser läses inte in. Demons kalkyl räknar bara med den vanliga tullen.
+
+| Källa | Innehåll | Villkor |
+|---|---|---|
+| EU-kommissionen, TARIC på CIRCABC | Tullsatser och nomenklatur i Excel, uppdateras varje månad | Kommissionens webbplats anger CC BY 4.0 med källhänvisning. Vid nedladdningen står inget eget villkor. |
+| Tullverket, Tulltaxan fildistribution | Samma innehåll på svenska i XML, uppdateras varje vardag | Kostnadsfri och utan support. Specifikationen anger inget licensvillkor. Fråga Tullverket före kommersiellt bruk. |
+| EUR-Lex, (EU) 2026/2163 | KN 2027, gäller från 1 januari 2027 | Den enda rättsligt giltiga texten. |
 
 ## Struktur
 

@@ -9,6 +9,8 @@ import type { Product, ProductStatus } from '@/data/types'
 import { DEMO_TODAY } from '@/lib/date'
 import { columnOf, download, readTable, toCsv, toXlsx, type Row } from '@/lib/files'
 import { code, date, dateTime, duty, money, num, parseNumber, pct } from '@/lib/format'
+import { rateLabel, rateText } from '@/lib/rate'
+import { RateBadge, RateSource } from '@/ui/rate'
 import { countryFromText } from '@/data/nomenclature'
 import { checkProduct, suggestFor } from '@/engine/productCheck'
 import { DOC } from '@/engine/documents'
@@ -46,9 +48,9 @@ export function Products() {
   const selected = [...sel].map((id) => s.product(id)).filter((p): p is Product => !!p)
   const ready = selected.filter((p) => (p.suggested || p.code) && p.material && p.origin)
   const exportRows = (kind: 'csv' | 'xlsx') => {
-    const head = ['Artikelnummer', 'Produktnamn', 'Kategori', 'Ursprungsland', 'Material', 'Varukod', 'Föreslagen varukod', 'Tullsats % (indikativ)', 'Senast kontrollerad', 'Status', 'Leverantör', 'Vikt kg', 'Pris SEK']
+    const head = ['Artikelnummer', 'Produktnamn', 'Kategori', 'Ursprungsland', 'Material', 'Varukod', 'Föreslagen varukod', 'Tullsats %', 'Tullsatsens källa', 'Senast kontrollerad', 'Status', 'Leverantör', 'Vikt kg', 'Pris SEK']
     const src = sel.size ? selected : rows
-    const body = src.map((p) => [p.sku, p.name, p.category, country(p.origin), p.material, p.code, p.suggested, p.duty, p.lastChecked, p.status, party(p.supplierId).name, p.weight, p.price])
+    const body = src.map((p) => [p.sku, p.name, p.category, country(p.origin), p.material, p.code, p.suggested, p.duty, p.code ? rateLabel(p.code) : '', p.lastChecked, p.status, party(p.supplierId).name, p.weight, p.price])
     if (kind === 'csv') download('clearport-produkter.csv', toCsv(head, body), 'text/csv;charset=utf-8'); else download('clearport-produkter.xlsx', toXlsx('Produkter', head, body))
     s.toast(`${num(src.length)} produkter är exporterade.`)
   }
@@ -127,8 +129,8 @@ function ProductDrawer({ p, edit, onClose }: { p: Product; edit: boolean; onClos
         {tab === 'info' && <div className="space-y-5">
           {p.status !== 'Verifierad' && <Notice tone="warn" title={p.reason}>{!p.material ? 'Ange material för att kunna få ett förslag.' : !p.origin ? 'Ange ursprungsland. Det påverkar tullsats och åtgärder.' : p.suggested ? 'Granska förslaget nedan.' : 'Klassificera produkten eller bekräfta den registrerade koden.'}</Notice>}
           <section><h3 className="mb-2 font-semibold">Klassificering</h3>
-            <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">{([['Registrerad kod', p.code, cur], ['Föreslagen kod', diff ? p.suggested : null, sug]] as const).map(([l, c, t]) => <div key={l} className="bg-surface p-3.5"><p className="text-xs text-ink-3">{l}</p><p className="tnum mt-0.5 text-lg font-semibold"><Code c={c} /></p><p className="mt-0.5 text-[13px] text-ink-2">{c ? t?.text ?? 'Text saknas i demoutdraget' : l === 'Registrerad kod' ? 'Ingen kod registrerad' : 'Inget avvikande förslag'}</p>{c && <p className="mt-1 text-[13px]">Tullsats, indikativ: <span className="tnum font-medium">{duty(t?.duty)}</span></p>}</div>)}</div>
-            {diff && p.code && cur && sug && <p className="mt-2 text-[13px] text-ink-2">Skillnad: {kn8(p.code).slice(0, 4) === kn8(p.suggested).slice(0, 4) ? `samma rubrik (${kn8(p.code).slice(0, 4)}), olika undernummer` : `olika rubriker, ${kn8(p.code).slice(0, 4)} och ${kn8(p.suggested).slice(0, 4)}`}.{cur.duty !== null && sug.duty !== null && ` Den indikativa tullsatsen går från ${duty(cur.duty)} till ${duty(sug.duty)}.`}</p>}
+            <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">{([['Registrerad kod', p.code, cur], ['Föreslagen kod', diff ? p.suggested : null, sug]] as const).map(([l, c, t]) => <div key={l} className="bg-surface p-3.5"><p className="text-xs text-ink-3">{l}</p><p className="tnum mt-0.5 text-lg font-semibold"><Code c={c} /></p><p className="mt-0.5 text-[13px] text-ink-2">{c ? t?.text ?? 'Text saknas i demoutdraget' : l === 'Registrerad kod' ? 'Ingen kod registrerad' : 'Inget avvikande förslag'}</p>{c && <div className="mt-2 space-y-1 text-[13px]"><p className="flex flex-wrap items-center gap-2">Tullsats: <span className="tnum font-medium">{rateText(c)}</span><RateBadge c={c} /></p><RateSource c={c} origin={p.origin} /></div>}</div>)}</div>
+            {diff && p.code && cur && sug && <p className="mt-2 text-[13px] text-ink-2">Skillnad: {kn8(p.code).slice(0, 4) === kn8(p.suggested).slice(0, 4) ? `samma rubrik (${kn8(p.code).slice(0, 4)}), olika undernummer` : `olika rubriker, ${kn8(p.code).slice(0, 4)} och ${kn8(p.suggested).slice(0, 4)}`}.{cur.duty !== null && sug.duty !== null && ` Tullsatsen går från ${duty(cur.duty)} till ${duty(sug.duty)}.`}</p>}
             <p className="mt-2 text-[13px] text-ink-3">Senast kontrollerad {date(p.lastChecked)}. {p.erpSynced ? 'Synkad med ERP.' : 'Inte synkad med ERP.'} Källa: {p.source}.</p></section>
           <section><h3 className="mb-2 font-semibold">Produktinformation</h3>{p.image && <img src={imageUrl(p.image)} alt={p.name} className="mb-3 h-52 w-full rounded-lg border border-line object-cover" />}
             <Dl rows={[['Kategori', p.category], ['Användning', p.usage], ['Material', p.material ?? <span className="text-err">Saknas</span>], ['Ursprungsland', p.origin ? country(p.origin) : <span className="text-err">Saknas</span>], ['Vikt per enhet', `${String(p.weight).replace('.', ',')} kg`], ['Pris per enhet', money(p.price)]]} /></section>

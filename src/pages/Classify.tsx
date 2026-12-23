@@ -11,6 +11,9 @@ import { profileFor } from '@/engine/profiles'
 import { readPdf } from '@/lib/extract'
 import { download, readTable } from '@/lib/files'
 import { cls, code, date, duty, num } from '@/lib/format'
+import { TARIFF_DATA } from '@/data/tulldata'
+import { rateText } from '@/lib/rate'
+import { RateBadge, RateSource } from '@/ui/rate'
 import { classificationPdf } from '@/lib/pdf'
 import { classifier } from '@/services/demo'
 import { CLASSIFY_STEPS, ERP_SYNC_STEPS, type Method, useStore } from '@/store/store'
@@ -283,7 +286,8 @@ function Result() {
             <div className="min-w-0"><p className="text-[13px] text-ink-3">{c.override ? 'Manuellt vald varukod' : 'Rekommenderad varukod'}</p><p className="tnum mt-0.5 text-[30px] leading-9 font-semibold tracking-[-0.01em]" data-testid="kod">{final ? <Code c={final} /> : 'Ingen kod kan föreslås'}</p><p className="mt-1 max-w-[62ch] text-ink-2">{t?.text}</p></div>
             <div className="w-44"><p className="flex justify-between text-[13px]"><span className="text-ink-3">Säkerhetsnivå</span><span className="tnum font-semibold">{r.confidence} %</span></p><div className="mt-1.5"><Progress value={r.confidence} tone={tone} label="Säkerhetsnivå" /></div><p className="mt-1.5 text-xs text-ink-3">Demovärde, inte uppmätt träffsäkerhet</p></div>
           </div>
-          <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">{([['HS, 6 siffror', code(final?.slice(0, 6))], ['KN, 8 siffror', code(final?.slice(0, 8))], ['TARIC, 10 siffror', final && final.length === 10 ? code(final) : c.ctx.direction === 'Export' ? 'Gäller inte export' : 'Fastställs i Tulltaxan'], ['Indikativ tullsats', final ? (c.ctx.direction === 'Export' ? 'Ingen exporttull i demon' : c.override ? duty(t?.duty) : duty(r.duty)) : '–']] as const).map(([k, v]) => <div key={k} className="bg-surface px-3.5 py-2.5"><dt className="text-xs text-ink-3">{k}</dt><dd className="tnum font-medium">{v}</dd></div>)}</dl>
+          <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">{([['HS, 6 siffror', code(final?.slice(0, 6))], ['KN, 8 siffror', code(final?.slice(0, 8))], ['TARIC, 10 siffror', final && final.length === 10 ? code(final) : c.ctx.direction === 'Export' ? 'Gäller inte export' : 'Fastställs i Tulltaxan'], ['Tullsats', !final ? '–' : c.ctx.direction === 'Export' ? 'Ingen exporttull i demon' : c.override || r.duty === t?.duty ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{rateText(final)}<RateBadge c={final} /></span> : duty(r.duty)]] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="bg-surface px-3.5 py-2.5"><dt className="text-xs text-ink-3">{k}</dt><dd className="tnum font-medium">{v}</dd></div>)}</dl>
+          {final && c.ctx.direction === 'Import' && <div className="mt-3"><RateSource c={final} origin={c.ctx.origin} /></div>}
           <div className="mt-4 space-y-2">
             {c.done.approved ? <Notice tone="ok" title="Godkänd internt">Beslutet är loggat med regelversion och tidpunkt. Det är inte ett myndighetsbeslut.</Notice> : r.needsHuman ? <Notice tone="warn" title="Kräver mänsklig bedömning">{r.specialist ?? 'Säkerheten ligger under gränsen i AI-inställningarna.'}</Notice> : <Notice title="AI-förslag, inte verifierat">Kontrollera koden i Tulltaxan innan du godkänner. Demons kodutdrag är begränsat.</Notice>}
             {c.override && <Notice title="Koden är vald manuellt">Motivering: {c.override.reason}</Notice>}
@@ -334,7 +338,7 @@ function Why() {
           {x.rejected.length ? <ul className="divide-y divide-line-2 rounded-lg border border-line">{x.rejected.map((a) => <li key={a.code} className="grid gap-x-4 gap-y-0.5 px-3 py-2.5 sm:grid-cols-[110px_1fr]"><Code c={a.code} className="font-semibold" /><div className="min-w-0"><p>{a.text ?? 'Lydelsen ingår inte i demoutdraget.'}</p><p className="text-[13px] text-ink-2">{a.why}</p></div></li>)}</ul> : <p className="text-[13px] text-ink-2">Regelträdet har inga närliggande alternativ för den här produkttypen.</p>}</section>}
         <section className="px-5 py-4" aria-label="Information som saknas"><H n={s.settings.ai.showAlternatives ? 4 : 3} sub="Det här behöver en människa kontrollera eller komplettera.">Det här saknas fortfarande</H>
           <ul className="space-y-1.5">{x.missing.map((m) => <li key={m} className="flex gap-2.5"><CircleHelp size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />{m}</li>)}</ul></section>
-        <section className="px-5 py-4" aria-label="Källor"><H n={s.settings.ai.showAlternatives ? 5 : 4} sub="Offentliga källor att kontrollera förslaget mot. Demon har inte hämtat något från dem.">Källhänvisningar</H>
+        <section className="px-5 py-4" aria-label="Källor"><H n={s.settings.ai.showAlternatives ? 5 : 4} sub={`Offentliga källor att kontrollera förslaget mot. ${TARIFF_DATA.source ? 'Bara tullsatsen är hämtad, ur TARIC.' : 'Demon har inte hämtat något från dem.'}`}>Källhänvisningar</H>
           <ul className="space-y-1">{x.sources.map((q) => <li key={q.label}>{q.url ? <a href={q.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cobalt-700 hover:underline">{q.label}<ExternalLink size={13} aria-hidden /></a> : q.label}</li>)}</ul></section>
       </div>}
     </Card></div>
@@ -348,7 +352,7 @@ function ErpPanel() {
   if (!p) return null
   const rows: [string, string, string][] = [
     ['Artikelnummer', e.before.sku, p.sku], ['Benämning', e.before.name, p.name], ['Varukod', e.before.code ? code(e.before.code) : 'Saknas', code(p.code)],
-    ['Indikativ tullsats', e.before.code ? duty(e.before.duty) : 'Saknas', duty(p.duty)], ['Material', e.before.material ?? 'Saknas', p.material ?? 'Saknas'], ['Ursprungsland', e.before.origin ? country(e.before.origin) : 'Saknas', country(p.origin)],
+    ['Tullsats', e.before.code ? duty(e.before.duty) : 'Saknas', duty(p.duty)], ['Material', e.before.material ?? 'Saknas', p.material ?? 'Saknas'], ['Ursprungsland', e.before.origin ? country(e.before.origin) : 'Saknas', country(p.origin)],
     ['Klassificering granskad', e.before.checked ? date(e.before.checked) : 'Inte granskad', `${date(p.lastChecked)}, ${s.userName()}`],
   ]
   const changed = rows.filter(([, a, b]) => a !== b).length, done = e.phase === 'done', cur = e.phase === 'current'
